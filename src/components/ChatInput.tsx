@@ -11,17 +11,24 @@ import {
   Loader2,
   Globe,
   Brain,
+  Sparkles,
 } from 'lucide-react';
-import { Attachment } from '../types/chat';
+import { Attachment, BlackboxDevMode } from '../types/chat';
+import { BlackboxDevToolbar, BLACKBOX_MODES } from './BlackboxDevToolbar';
 
 interface ChatInputProps {
-  onSendMessage: (text: string, attachments?: Attachment[]) => void;
+  onSendMessage: (text: string, attachments?: Attachment[], mode?: BlackboxDevMode, lang?: string) => void;
   isStreaming: boolean;
   onStopStreaming: () => void;
   webSearch: boolean;
   onToggleWebSearch: () => void;
   thinking: boolean;
   onToggleThinking: () => void;
+  blackboxMode: BlackboxDevMode;
+  onSelectBlackboxMode: (mode: BlackboxDevMode) => void;
+  targetLanguage: string;
+  onSelectLanguage: (lang: string) => void;
+  onOpenStudio?: () => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -32,6 +39,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onToggleWebSearch,
   thinking,
   onToggleThinking,
+  blackboxMode,
+  onSelectBlackboxMode,
+  targetLanguage,
+  onSelectLanguage,
+  onOpenStudio,
 }) => {
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -44,6 +56,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<any>(null);
+
+  const activeModeItem = BLACKBOX_MODES.find((m) => m.id === blackboxMode) || BLACKBOX_MODES[0];
 
   // Auto-resize textarea
   useEffect(() => {
@@ -68,7 +82,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
     if (!text.trim() && attachments.length === 0) return;
 
-    onSendMessage(text.trim(), attachments);
+    onSendMessage(text.trim(), attachments, blackboxMode, targetLanguage);
     setText('');
     setAttachments([]);
 
@@ -83,7 +97,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     if (!files) return;
 
     Array.from(files).forEach((file) => {
-      // Validate file size limit (max 15MB)
       if (file.size > 15 * 1024 * 1024) {
         alert(`File ${file.name} is too large. Max allowed is 15MB.`);
         return;
@@ -104,13 +117,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               size: file.size,
             },
           ]);
+
+          // Auto-switch to image_to_code if image uploaded and in general mode
+          if (blackboxMode === 'general') {
+            onSelectBlackboxMode('image_to_code');
+          }
         };
         reader.readAsDataURL(file);
       } else {
-        // Read text/code files
         reader.onload = () => {
           const content = reader.result as string;
-          // Encode to base64
           const base64Data = btoa(unescape(encodeURIComponent(content)));
           setAttachments((prev) => [
             ...prev,
@@ -127,7 +143,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       }
     });
 
-    // Reset file input
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -151,10 +166,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
       mediaRecorder.onstop = async () => {
         const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        // Stop audio tracks
         stream.getTracks().forEach((track) => track.stop());
-
-        // Send to backend for Gemini audio transcription
         await processAudioTranscription(audioBlob);
       };
 
@@ -217,6 +229,15 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 pb-4">
+      {/* Blackbox Developer Mode Bar */}
+      <BlackboxDevToolbar
+        currentMode={blackboxMode}
+        onSelectMode={onSelectBlackboxMode}
+        targetLanguage={targetLanguage}
+        onSelectLanguage={onSelectLanguage}
+        onOpenStudio={onOpenStudio}
+      />
+
       {/* Attachments preview strip */}
       {attachments.length > 0 && (
         <div className="flex items-center gap-2 mb-2 overflow-x-auto pb-1">
@@ -255,6 +276,29 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
       {/* Main Composer Box */}
       <div className="relative rounded-2xl bg-[#14151f] border border-zinc-800/90 shadow-xl focus-within:border-indigo-500/80 focus-within:ring-1 focus-within:ring-indigo-500/50 transition-all">
+        {/* Active Blackbox Mode Pill Indicator */}
+        {blackboxMode !== 'general' && (
+          <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-indigo-500/20 bg-indigo-950/30 rounded-t-2xl text-xs text-indigo-300">
+            <div className="flex items-center gap-2 font-mono">
+              <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+              <span className="font-bold text-white">Blackbox {activeModeItem.label}</span>
+              {targetLanguage && targetLanguage !== 'Auto' && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/30 text-indigo-200">
+                  {targetLanguage}
+                </span>
+              )}
+            </div>
+            <button
+              onClick={() => onSelectBlackboxMode('general')}
+              className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1"
+              title="Reset to default chat"
+            >
+              <span>Reset</span>
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
         {/* Recording Banner when mic is active */}
         {isRecording && (
           <div className="flex items-center justify-between px-4 py-2 border-b border-rose-500/20 bg-rose-500/10 rounded-t-2xl text-xs text-rose-300">
@@ -284,9 +328,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask anything, formulate ideas, paste code or request analysis..."
+          placeholder={activeModeItem.placeholder}
           rows={1}
-          className="w-full px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 bg-transparent resize-none focus:outline-none max-h-48 leading-relaxed"
+          className="w-full px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 bg-transparent resize-none focus:outline-none max-h-48 leading-relaxed font-sans"
         />
 
         {/* Bottom Actions Bar */}
@@ -305,7 +349,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             <button
               onClick={() => fileInputRef.current?.click()}
               className="p-2 rounded-xl text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80 transition-colors"
-              title="Attach files or images"
+              title="Attach code files, logs, or screenshots (Image to Code)"
             >
               <Paperclip className="w-4 h-4" />
             </button>
@@ -325,7 +369,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
             <div className="w-px h-3.5 bg-zinc-800 mx-0.5" />
 
-            {/* In-composer quick toggle: Web Search */}
+            {/* In-composer quick toggle: Web Search Grounding */}
             <button
               onClick={onToggleWebSearch}
               className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-all ${
@@ -333,7 +377,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
                   : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/60'
               }`}
-              title="Enable web search grounding"
+              title="Enable live code & web search grounding"
             >
               <Globe className="w-3 h-3" />
               <span className="hidden sm:inline">Search</span>
@@ -347,7 +391,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
                   : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/60'
               }`}
-              title="Enable deep thinking mode"
+              title="Enable deep thinking & architectural reasoning"
             >
               <Brain className="w-3 h-3" />
               <span className="hidden sm:inline">Think</span>
@@ -370,10 +414,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 disabled={!text.trim() && attachments.length === 0}
                 className={`flex items-center justify-center w-8 h-8 rounded-xl transition-all shadow-md ${
                   text.trim() || attachments.length > 0
-                    ? 'bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer shadow-indigo-600/30'
+                    ? 'bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white cursor-pointer shadow-indigo-600/30'
                     : 'bg-zinc-800 text-zinc-600 cursor-not-allowed'
                 }`}
-                title="Send message"
+                title="Send to Blackbox AI"
               >
                 <ArrowUp className="w-4 h-4 stroke-[2.5]" />
               </button>
@@ -382,8 +426,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         </div>
       </div>
 
-      <div className="mt-2 text-center text-[11px] text-zinc-500">
-        Chat AI can make mistakes. Verify important facts, code, and information.
+      <div className="mt-2 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-2 font-mono">
+        <span>Chat AI • Blackbox Engine</span>
+        <span>•</span>
+        <span>Code • Debug • Refactor • Test</span>
       </div>
     </div>
   );

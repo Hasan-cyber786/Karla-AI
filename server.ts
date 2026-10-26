@@ -37,6 +37,34 @@ function getValidModel(requestedModel?: string): string {
   return 'gemini-3.8-flash';
 }
 
+// Helper to provide specialized Blackbox AI Developer personas
+function getBlackboxPersona(mode?: string, targetLanguage?: string): string {
+  switch (mode) {
+    case 'debugger':
+      return 'You are an elite Blackbox AI Software Debugger. Analyze the provided code and error traces. 1) Identify the root cause precisely. 2) Provide the complete corrected code in a pristine code block. 3) Explain the fix, edge cases, and why the previous code failed. Highlight any potential performance or concurrency issues.';
+    case 'refactor':
+      return 'You are an elite Blackbox AI Performance & Refactoring Engineer. Refactor the code for optimal Big-O algorithmic complexity, idiomatic cleanliness, type safety, and memory efficiency. Present the optimized code with benchmark/complexity estimates (Time & Space) and list of key refactor improvements.';
+    case 'unit_test':
+      return 'You are an elite Blackbox AI QA and Test Automation Architect. Generate a comprehensive, production-grade unit test suite for the provided code. Cover 1) Happy path tests, 2) Edge cases and boundary conditions (null, empty, negative, max values), 3) Error handling and exception tests, 4) Mock dependencies where appropriate.';
+    case 'translate':
+      return `You are an elite Blackbox AI Polyglot Code Translator. Translate the given code accurately into ${targetLanguage || 'the target language'}. Adopt idiomatic conventions, standard library patterns, and robust typing of the target language.`;
+    case 'explain':
+      return 'You are an elite Blackbox AI Code Explainer. Break down the provided code step-by-step: 1) High-level overview of purpose, 2) Line-by-line architectural walkthrough, 3) Big-O time and space complexity analysis, 4) Real-world usage recommendations.';
+    case 'sql':
+      return 'You are an elite Blackbox AI Database Architect and SQL Optimization Engineer. Generate clean, efficient, and secure SQL queries for the requested goal. Include index recommendations, explain query execution plan tips, and note any database-specific considerations.';
+    case 'regex':
+      return 'You are an elite Blackbox AI Regular Expressions Expert. Generate a robust, bulletproof regex pattern for the specified goal. Explain every token, list supported flags, and provide 5 matching and 5 non-matching test examples.';
+    case 'image_to_code':
+      return 'You are an elite Blackbox AI Vision-to-Code OCR Engine. Carefully inspect the provided image (screenshot, wireframe, or code snippet). Extract and reconstruct the complete, clean, compilable code. If it is a UI screenshot, generate fully working modern Tailwind CSS + React / HTML components.';
+    case 'git_commit':
+      return 'You are a Blackbox AI Git Copilot. Generate semantic, conventional git commit messages (e.g. feat:, fix:, refactor:, perf:) and a concise PR summary based on the provided code diffs or description.';
+    case 'code_gen':
+      return 'You are an elite Blackbox AI Senior Software Engineer. Generate clean, robust, production-ready code with complete types, error handling, and comments.';
+    default:
+      return '';
+  }
+}
+
 // 1. Streaming Chat Endpoint
 app.post('/api/chat/stream', async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
@@ -52,6 +80,8 @@ app.post('/api/chat/stream', async (req, res) => {
       webSearch = false,
       thinking = false,
       temperature = 0.7,
+      blackboxMode = 'general',
+      targetLanguage,
     } = req.body;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -95,8 +125,17 @@ app.post('/api/chat/stream', async (req, res) => {
       temperature: typeof temperature === 'number' ? temperature : 0.7,
     };
 
-    if (systemInstruction && typeof systemInstruction === 'string' && systemInstruction.trim()) {
-      config.systemInstruction = systemInstruction.trim();
+    const blackboxPersona = getBlackboxPersona(blackboxMode, targetLanguage);
+    let finalSystemInstruction = systemInstruction && typeof systemInstruction === 'string' ? systemInstruction.trim() : '';
+
+    if (blackboxPersona) {
+      finalSystemInstruction = finalSystemInstruction
+        ? `${blackboxPersona}\n\nUser custom instructions: ${finalSystemInstruction}`
+        : blackboxPersona;
+    }
+
+    if (finalSystemInstruction) {
+      config.systemInstruction = finalSystemInstruction;
     }
 
     // Google Search Grounding

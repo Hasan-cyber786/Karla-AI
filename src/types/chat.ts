@@ -66,3 +66,23 @@ export interface PromptTemplate {
   prompt: string;
   iconName: string;
 }
+
+export type BlackboxDevMode =
+  | 'general'
+  | 'code_gen'
+  | 'debugger'
+  | 'refactor'
+  | 'unit_test'
+  | 'translate'
+  | 'explain'
+  | 'sql'
+  | 'regex'
+  | 'image_to_code'
+  | 'git_commit';
+
+export interface BlackboxDevConfig {
+  mode: BlackboxDevMode;
+  targetLanguage?: string;
+  sourceLanguage?: string;
+}
+

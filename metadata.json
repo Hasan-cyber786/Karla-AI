@@ -1,6 +1,6 @@
 {
-  "name": "OmniChat AI - Advanced AI Platform",
-  "description": "Next-generation conversational AI platform inspired by ChatGPT featuring live streaming, web search grounding, deep reasoning mode, voice output, multimodal attachments, artifacts canvas, and prompt templates.",
+  "name": "Chat AI",
+  "description": "Next-generation AI chat and developer platform featuring live streaming, web search grounding, Blackbox AI developer modes, interactive code sandbox, voice output, and artifacts canvas.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -66,27 +66,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Global keyboard shortcut to focus search: Cmd/Ctrl + K or /
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // If user presses Cmd/Ctrl + K or / (while not already in an input/textarea)
-      const target = e.target as HTMLElement;
-      const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      } else if (e.key === '/' && !isInput) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   // Filter conversations by title OR message content
   const searchResults = useMemo<MatchResult[]>(() => {
@@ -258,39 +237,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="w-full pl-9 pr-14 py-2 rounded-xl bg-zinc-900/90 border border-zinc-800/90 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-inner transition-all"
             />
 
-            {/* Clear Button or Keyboard Shortcut hint */}
-            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-              {search ? (
+            {/* Clear Button */}
+            {search && (
+              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center">
                 <button
                   onClick={() => {
                     setSearch('');
                     searchInputRef.current?.focus();
                   }}
                   className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                  title="Clear search (Esc)"
+                  title="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-              ) : (
-                <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[9px] bg-zinc-800/80 text-zinc-400 rounded border border-zinc-700/60 font-mono">
-                  ⌘K
-                </kbd>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* New Chat & Templates buttons */}
           <button
             onClick={onNewChat}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer group"
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer group"
           >
-            <div className="flex items-center gap-2">
-              <Plus className="w-4 h-4 transition-transform group-hover:rotate-90" />
-              <span>New Conversation</span>
-            </div>
-            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] bg-indigo-700/60 rounded font-mono text-indigo-200">
-              Ctrl+N
-            </kbd>
+            <Plus className="w-4 h-4 transition-transform group-hover:rotate-90" />
+            <span>New Conversation</span>
           </button>
 
           <button

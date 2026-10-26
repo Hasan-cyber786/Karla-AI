@@ -8,7 +8,7 @@ import {
   saveSettings,
   createStarterConversation,
 } from './lib/storage';
-import { Conversation, Message, Attachment, AppSettings, PromptTemplate } from './types/chat';
+import { Conversation, Message, Attachment, AppSettings, PromptTemplate, BlackboxDevMode } from './types/chat';
 import { Sidebar } from './components/Sidebar';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
@@ -19,6 +19,7 @@ import { AudioVoicePlayer } from './components/AudioVoicePlayer';
 import { EmptyChatHero } from './components/EmptyChatHero';
 import { PromptTemplatesModal } from './components/PromptTemplatesModal';
 import { SettingsModal } from './components/SettingsModal';
+import { BlackboxStudioModal } from './components/BlackboxStudioModal';
 import {
   Copy,
   Check,
@@ -64,6 +65,11 @@ export default function App() {
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [summarizingTitleId, setSummarizingTitleId] = useState<string | null>(null);
 
+  // Blackbox AI Developer Mode state
+  const [blackboxMode, setBlackboxMode] = useState<BlackboxDevMode>('general');
+  const [targetLanguage, setTargetLanguage] = useState<string>('Auto');
+  const [isStudioModalOpen, setIsStudioModalOpen] = useState<boolean>(false);
+
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -85,17 +91,6 @@ export default function App() {
     saveSettings(settings);
   }, [settings]);
 
-  // Keyboard shortcut listener (Cmd/Ctrl + N for new chat)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'n') {
-        e.preventDefault();
-        handleNewChat();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   const currentConversation = conversations.find((c) => c.id === activeId) || null;
 
@@ -186,11 +181,19 @@ export default function App() {
   };
 
   // Send message
-  const handleSendMessage = async (text: string, attachments?: Attachment[]) => {
+  const handleSendMessage = async (
+    text: string,
+    attachments?: Attachment[],
+    overrideMode?: BlackboxDevMode,
+    overrideLang?: string
+  ) => {
     if (!activeId) {
       handleNewChat();
       return;
     }
+
+    const effectiveMode = overrideMode || blackboxMode;
+    const effectiveLang = overrideLang || targetLanguage;
 
     const userMessage: Message = {
       id: 'msg-user-' + Date.now(),
@@ -239,10 +242,13 @@ export default function App() {
     }
 
     // Call streaming API
-    await streamResponse(activeId, assistantMessageId, [
-      ...(targetConv?.messages || []),
-      userMessage,
-    ]);
+    await streamResponse(
+      activeId,
+      assistantMessageId,
+      [...(targetConv?.messages || []), userMessage],
+      effectiveMode,
+      effectiveLang
+    );
   };
 
   // Regenerate last response
@@ -329,10 +335,19 @@ export default function App() {
   };
 
   // Stream response engine
-  const streamResponse = async (convId: string, messageId: string, messageHistory: Message[]) => {
+  const streamResponse = async (
+    convId: string,
+    messageId: string,
+    messageHistory: Message[],
+    mode?: BlackboxDevMode,
+    lang?: string
+  ) => {
     setIsStreaming(true);
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
+
+    const effectiveMode = mode || blackboxMode;
+    const effectiveLang = lang || targetLanguage;
 
     let accumulatedContent = '';
     let accumulatedGrounding: any = null;
@@ -359,6 +374,8 @@ export default function App() {
           webSearch: webSearch,
           thinking: thinking,
           temperature: settings.temperature,
+          blackboxMode: effectiveMode,
+          targetLanguage: effectiveLang,
         }),
         signal: abortController.signal,
       });
@@ -431,9 +448,9 @@ export default function App() {
       const codeMatch = accumulatedContent.match(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/);
       if (codeMatch && codeMatch[2]) {
         const lang = codeMatch[1]?.toLowerCase() || 'code';
-        if (['html', 'svg', 'javascript', 'tsx', 'jsx', 'typescript'].includes(lang)) {
+        if (['html', 'svg', 'javascript', 'tsx', 'jsx', 'typescript', 'python', 'go', 'rust', 'java', 'sql', 'cpp'].includes(lang)) {
           setActiveArtifact({
-            title: `${lang.toUpperCase()} Component`,
+            title: `${lang.toUpperCase()} Code`,
             code: codeMatch[2].trim(),
             language: lang,
           });
@@ -488,6 +505,12 @@ export default function App() {
     setIsCanvasOpen(true);
   };
 
+  const handleRunStudioAction = (codeOrPrompt: string, mode: BlackboxDevMode, lang: string) => {
+    setBlackboxMode(mode);
+    setTargetLanguage(lang);
+    handleSendMessage(codeOrPrompt, undefined, mode, lang);
+  };
+
   const handleSelectTemplate = (template: PromptTemplate) => {
     handleSendMessage(template.prompt);
   };
@@ -530,6 +553,7 @@ export default function App() {
           onAutoSummarizeTitle={handleAutoSummarizeTitle}
           isSummarizingTitle={summarizingTitleId === activeId}
           onRenameConversation={handleRenameConversation}
+          onOpenStudio={() => setIsStudioModalOpen(true)}
         />
 
         {/* Content Body */}
@@ -696,6 +720,11 @@ export default function App() {
               onToggleWebSearch={() => setWebSearch(!webSearch)}
               thinking={thinking}
               onToggleThinking={() => setThinking(!thinking)}
+              blackboxMode={blackboxMode}
+              onSelectBlackboxMode={setBlackboxMode}
+              targetLanguage={targetLanguage}
+              onSelectLanguage={setTargetLanguage}
+              onOpenStudio={() => setIsStudioModalOpen(true)}
             />
           </div>
 
@@ -710,6 +739,13 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {/* Blackbox Developer Studio Modal */}
+      <BlackboxStudioModal
+        isOpen={isStudioModalOpen}
+        onClose={() => setIsStudioModalOpen(false)}
+        onRunAction={handleRunStudioAction}
+      />
 
       {/* Prompt Templates Modal */}
       <PromptTemplatesModal

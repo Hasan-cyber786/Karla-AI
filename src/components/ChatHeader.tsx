@@ -31,6 +31,7 @@ interface ChatHeaderProps {
   onAutoSummarizeTitle?: (id: string) => Promise<string | null>;
   isSummarizingTitle?: boolean;
   onRenameConversation?: (id: string, newTitle: string) => void;
+  onOpenStudio?: () => void;
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
@@ -49,6 +50,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   onAutoSummarizeTitle,
   isSummarizingTitle = false,
   onRenameConversation,
+  onOpenStudio,
 }) => {
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -238,6 +240,18 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           <span className="hidden sm:inline">Deep Think</span>
           {thinking && <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />}
         </button>
+
+        {/* Blackbox Studio Button */}
+        {onOpenStudio && (
+          <button
+            onClick={onOpenStudio}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-indigo-500/15 via-purple-500/15 to-cyan-500/15 text-indigo-300 hover:text-white border border-indigo-500/30 hover:border-indigo-500/60 shadow-xs transition-all cursor-pointer"
+            title="Open Blackbox AI Developer Studio"
+          >
+            <Zap className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden sm:inline">Blackbox Studio</span>
+          </button>
+        )}
 
         {/* Canvas / Artifacts Workspace Toggle */}
         <button
