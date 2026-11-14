@@ -160,29 +160,29 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#12131b] border-l border-zinc-800/80 shadow-2xl transition-all">
+    <div className="h-full flex flex-col bg-gradient-to-b from-white via-zinc-50 to-zinc-100 dark:from-zinc-900 dark:via-zinc-950 dark:to-black border-l border-zinc-200 dark:border-zinc-800 shadow-xl transition-all">
       {/* Canvas Top Bar */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-[#161722]">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95">
         <div className="flex items-center gap-2 overflow-hidden">
-          <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
-          <span className="font-semibold text-sm text-zinc-100 truncate">
-            {artifact.title || 'Blackbox Canvas'}
+          <div className="w-2.5 h-2.5 rounded-full bg-zinc-900 dark:bg-white animate-pulse" />
+          <span className="font-semibold text-sm text-zinc-900 dark:text-white truncate">
+            {artifact.title || 'Code Canvas'}
           </span>
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 uppercase">
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 uppercase">
             {artifact.language}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Tab Navigation */}
-          <div className="flex bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-xs">
+          <div className="flex bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-0.5 text-xs">
             {isPreviewSupported && (
               <button
                 onClick={() => setActiveTab('preview')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                   activeTab === 'preview'
-                    ? 'bg-indigo-600 text-white font-medium shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-medium shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                 }`}
               >
                 <Play className="w-3.5 h-3.5" />
@@ -192,10 +192,10 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
 
             <button
               onClick={() => setActiveTab('code')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                 activeTab === 'code'
-                  ? 'bg-indigo-600 text-white font-medium shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-medium shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
               <Code2 className="w-3.5 h-3.5" />
@@ -205,12 +205,12 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
             {isRunnable && (
               <button
                 onClick={runCodeInSandbox}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                   activeTab === 'console'
-                    ? 'bg-emerald-600 text-white font-medium shadow-sm'
-                    : 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30'
+                    ? 'bg-emerald-600 text-white font-medium shadow-xs'
+                    : 'text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60'
                 }`}
-                title="Execute code in Blackbox sandbox"
+                title="Execute code in sandbox"
               >
                 <Terminal className="w-3.5 h-3.5" />
                 <span>Run</span>
@@ -219,11 +219,13 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
           </div>
 
           {activeTab === 'preview' && isPreviewSupported && (
-            <div className="hidden sm:flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-0.5">
+            <div className="hidden sm:flex items-center bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-0.5">
               <button
                 onClick={() => setViewport('desktop')}
-                className={`p-1.5 rounded ${
-                  viewport === 'desktop' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
+                className={`p-1.5 rounded cursor-pointer ${
+                  viewport === 'desktop'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                 }`}
                 title="Desktop View"
               >
@@ -231,8 +233,10 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
               </button>
               <button
                 onClick={() => setViewport('mobile')}
-                className={`p-1.5 rounded ${
-                  viewport === 'mobile' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
+                className={`p-1.5 rounded cursor-pointer ${
+                  viewport === 'mobile'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                 }`}
                 title="Mobile View"
               >
@@ -240,7 +244,7 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
               </button>
               <button
                 onClick={() => setKey((k) => k + 1)}
-                className="p-1.5 rounded text-zinc-500 hover:text-zinc-300"
+                className="p-1.5 rounded text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
                 title="Reload Preview"
               >
                 <RotateCw className="w-3.5 h-3.5" />
@@ -250,25 +254,25 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
 
           <button
             onClick={handleCopy}
-            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+            className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
             title="Copy Code"
           >
-            {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            {copied ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
           </button>
 
           <button
             onClick={handleDownload}
-            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+            className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
             title="Download File"
           >
             <Download className="w-4 h-4" />
           </button>
 
-          <div className="w-px h-4 bg-zinc-800 mx-1" />
+          <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-800 mx-1" />
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+            className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
             title="Close Canvas"
           >
             <X className="w-4 h-4" />
@@ -277,11 +281,11 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-hidden relative bg-[#0e0f17]">
+      <div className="flex-1 overflow-hidden relative bg-zinc-50/80 dark:bg-zinc-950/80">
         {activeTab === 'preview' && isPreviewSupported ? (
-          <div className="w-full h-full flex items-center justify-center p-4 bg-zinc-950/50">
+          <div className="w-full h-full flex items-center justify-center p-4 bg-gradient-to-br from-zinc-50 via-white to-zinc-100 dark:from-zinc-900 dark:via-zinc-950 dark:to-black">
             <div
-              className={`h-full bg-white transition-all rounded-lg overflow-hidden shadow-2xl border border-zinc-800/50 ${
+              className={`h-full bg-white transition-all rounded-lg overflow-hidden shadow-lg border border-zinc-200 dark:border-zinc-800 ${
                 viewport === 'mobile' ? 'w-[375px]' : 'w-full'
               }`}
             >
@@ -296,18 +300,18 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
           </div>
         ) : activeTab === 'console' ? (
           /* Terminal Console Output */
-          <div className="w-full h-full flex flex-col bg-[#090a0f] text-xs font-mono">
-            <div className="flex items-center justify-between px-4 py-2 bg-[#12131d] border-b border-zinc-800 text-zinc-400">
+          <div className="w-full h-full flex flex-col bg-white dark:bg-zinc-950 text-xs font-mono">
+            <div className="flex items-center justify-between px-4 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400">
               <div className="flex items-center gap-2">
-                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-semibold text-zinc-200">Execution Console</span>
+                <Terminal className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="font-semibold text-zinc-900 dark:text-white">Execution Console</span>
                 {executionTime !== null && (
-                  <span className="text-[10px] text-zinc-500">({executionTime}ms)</span>
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400">({executionTime}ms)</span>
                 )}
               </div>
               <button
                 onClick={() => setConsoleLogs([])}
-                className="p-1 text-zinc-500 hover:text-zinc-300 rounded"
+                className="p-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded cursor-pointer"
                 title="Clear console logs"
               >
                 <Trash2 className="w-3 h-3" />
@@ -319,10 +323,10 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
                   key={i}
                   className={`leading-relaxed whitespace-pre-wrap ${
                     log.type === 'error'
-                      ? 'text-rose-400 bg-rose-500/10 p-2 rounded-lg border border-rose-500/20'
+                      ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 p-2 rounded-lg border border-rose-200 dark:border-rose-800'
                       : log.type === 'warn'
-                      ? 'text-amber-400'
-                      : 'text-emerald-300'
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
                   {log.text}
@@ -332,7 +336,7 @@ export const CodeArtifactViewer: React.FC<CodeArtifactViewerProps> = ({ artifact
           </div>
         ) : (
           /* Raw Code View with line numbers styling */
-          <div className="w-full h-full overflow-auto p-4 font-mono text-[13px] leading-relaxed text-zinc-200 bg-[#0a0b10]">
+          <div className="w-full h-full overflow-auto p-4 font-mono text-[13px] leading-relaxed text-zinc-900 dark:text-zinc-100 bg-white dark:bg-zinc-950">
             <pre>
               <code>{artifact.code}</code>
             </pre>

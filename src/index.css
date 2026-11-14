@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   body {
@@ -10,7 +11,7 @@
   }
 }
 
-/* Custom smooth dark scrollbar */
+/* Custom smooth scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -21,19 +22,31 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: rgba(24, 24, 27, 0.16);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgba(24, 24, 27, 0.3);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(244, 244, 245, 0.18);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 244, 245, 0.32);
 }
 
 /* Markdown prose formatting */
 .prose-ai {
-  color: #e4e4e7;
+  color: #27272a;
   line-height: 1.7;
   font-size: 0.95rem;
+}
+
+.dark .prose-ai {
+  color: #e4e4e7;
 }
 
 .prose-ai p {
@@ -42,11 +55,18 @@
 }
 
 .prose-ai h1, .prose-ai h2, .prose-ai h3, .prose-ai h4 {
-  color: #fafafa;
+  color: #09090b;
   font-weight: 600;
   margin-top: 1.25rem;
   margin-bottom: 0.5rem;
   letter-spacing: -0.015em;
+}
+
+.dark .prose-ai h1,
+.dark .prose-ai h2,
+.dark .prose-ai h3,
+.dark .prose-ai h4 {
+  color: #fafafa;
 }
 
 .prose-ai h1 { font-size: 1.5rem; }
@@ -73,16 +93,25 @@
 }
 
 .prose-ai strong {
-  color: #ffffff;
+  color: #09090b;
   font-weight: 600;
 }
 
+.dark .prose-ai strong {
+  color: #ffffff;
+}
+
 .prose-ai blockquote {
-  border-left: 3px solid #6366f1;
+  border-left: 3px solid #d4d4d8;
   padding-left: 0.85rem;
-  color: #a1a1aa;
+  color: #52525b;
   font-style: italic;
   margin: 0.85rem 0;
+}
+
+.dark .prose-ai blockquote {
+  border-left-color: #52525b;
+  color: #a1a1aa;
 }
 
 .prose-ai table {
@@ -93,35 +122,60 @@
 }
 
 .prose-ai th, .prose-ai td {
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(24, 24, 27, 0.1);
   padding: 0.5rem 0.75rem;
   text-align: left;
 }
 
+.dark .prose-ai th,
+.dark .prose-ai td {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
 .prose-ai th {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: rgba(24, 24, 27, 0.04);
   font-weight: 600;
+  color: #18181b;
+}
+
+.dark .prose-ai th {
+  background-color: rgba(255, 255, 255, 0.06);
   color: #f4f4f5;
 }
 
 .prose-ai a {
-  color: #818cf8;
+  color: #18181b;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 .prose-ai a:hover {
-  color: #a5b4fc;
+  color: #52525b;
+}
+
+.dark .prose-ai a {
+  color: #f4f4f5;
+}
+
+.dark .prose-ai a:hover {
+  color: #a1a1aa;
 }
 
 .prose-ai inline-code,
 .prose-ai :not(pre) > code {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #ec4899;
+  background-color: rgba(24, 24, 27, 0.06);
+  color: #be185d;
   font-size: 0.85em;
   padding: 0.15rem 0.35rem;
   border-radius: 0.25rem;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.dark .prose-ai inline-code,
+.dark .prose-ai :not(pre) > code {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f472b6;
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
 /* Pulsing typing cursor */
@@ -136,7 +190,11 @@
   height: 15px;
   margin-left: 3px;
   vertical-align: middle;
-  background-color: #818cf8;
+  background-color: #18181b;
   border-radius: 1px;
   animation: blink 0.9s infinite;
+}
+
+.dark .streaming-cursor {
+  background-color: #fafafa;
 }

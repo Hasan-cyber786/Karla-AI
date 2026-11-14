@@ -1,293 +1,218 @@
 import React, { useState } from 'react';
 import {
   PanelLeft,
-  Globe,
-  Brain,
   Code2,
-  ChevronDown,
-  Share2,
-  Trash2,
-  Check,
   Zap,
   Sparkles,
-  Edit2,
-  Loader2,
+  Crown,
+  Lock,
+  LogIn,
+  Sun,
+  Moon,
 } from 'lucide-react';
-import { Conversation } from '../types/chat';
+import { MODEL_INTELLIGENCE_OPTIONS, getModelById } from '../lib/models';
+import { useAuthPlan } from '../contexts/AuthPlanContext';
+import { useTheme } from '../contexts/ThemeContext';
 
 interface ChatHeaderProps {
-  conversation: Conversation | null;
+  isSidebarOpen: boolean;
   selectedModel: string;
   onSelectModel: (model: string) => void;
-  webSearch: boolean;
-  onToggleWebSearch: () => void;
-  thinking: boolean;
-  onToggleThinking: () => void;
   isCanvasOpen: boolean;
   onToggleCanvas: () => void;
-  onClearMessages: () => void;
   onToggleSidebar: () => void;
   hasActiveArtifact: boolean;
-  onAutoSummarizeTitle?: (id: string) => Promise<string | null>;
-  isSummarizingTitle?: boolean;
-  onRenameConversation?: (id: string, newTitle: string) => void;
   onOpenStudio?: () => void;
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
-  conversation,
+  isSidebarOpen,
   selectedModel,
   onSelectModel,
-  webSearch,
-  onToggleWebSearch,
-  thinking,
-  onToggleThinking,
   isCanvasOpen,
   onToggleCanvas,
-  onClearMessages,
   onToggleSidebar,
   hasActiveArtifact,
-  onAutoSummarizeTitle,
-  isSummarizingTitle = false,
-  onRenameConversation,
   onOpenStudio,
 }) => {
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
-  const [copiedShare, setCopiedShare] = useState(false);
-  const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const [tempTitle, setTempTitle] = useState('');
-  const [showAutoRenamedFeedback, setShowAutoRenamedFeedback] = useState(false);
+  const { user, activePlan, canUseModel, openAuthModal, openUpgradeModal } = useAuthPlan();
+  const { resolvedTheme, toggleTheme } = useTheme();
 
-  const models = [
-    {
-      id: 'gemini-3.8-flash',
-      name: 'Gemini 3.8 Flash',
-      tag: 'Recommended',
-      desc: 'High intelligence, multimodal, web search & deep reasoning',
-    },
-    {
-      id: 'gemini-3.1-flash-lite',
-      name: 'Gemini 3.1 Flash Lite',
-      tag: 'Ultra-Fast',
-      desc: 'Lightweight, rapid responses for quick queries',
-    },
-  ];
-
-  const currentModelInfo = models.find((m) => m.id === selectedModel) || models[0];
-
-  const handleShare = () => {
-    if (!conversation) return;
-    const text = conversation.messages
-      .map((m) => `[${m.role.toUpperCase()}]: ${m.content}`)
-      .join('\n\n');
-    navigator.clipboard.writeText(text);
-    setCopiedShare(true);
-    setTimeout(() => setCopiedShare(false), 2000);
-  };
+  const models = MODEL_INTELLIGENCE_OPTIONS;
+  const currentModelInfo = getModelById(selectedModel);
 
   return (
-    <header className="h-14 border-b border-zinc-800/80 bg-[#101118]/90 backdrop-blur-md px-4 flex items-center justify-between z-20 shrink-0">
-      <div className="flex items-center gap-2">
+    <header className="h-14 bg-gradient-to-b from-white/85 via-white/45 to-transparent dark:from-zinc-950/85 dark:via-zinc-950/45 dark:to-transparent backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 z-20 shrink-0 transition-colors">
+      <div className="flex items-center gap-2 min-w-0">
         <button
           onClick={onToggleSidebar}
-          className="p-2 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors"
+          className="p-2 rounded-xl text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs transition-all shrink-0 cursor-pointer"
           title="Toggle Navigation"
         >
           <PanelLeft className="w-4 h-4" />
         </button>
 
         {/* Model Selector Dropdown */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800/90 border border-zinc-800 text-xs font-semibold text-zinc-100 transition-all cursor-pointer shadow-xs"
+            className="flex items-center justify-center p-2 rounded-xl bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-800 text-zinc-800 dark:text-zinc-100 transition-all cursor-pointer shadow-2xs backdrop-blur-md"
+            title={`${currentModelInfo.name} — Model Intelligence`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-            <span>{currentModelInfo.name}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+            <Sparkles className="w-4 h-4 text-zinc-900 dark:text-zinc-100" />
           </button>
 
           {isModelDropdownOpen && (
             <div
-              className="absolute left-0 top-full mt-2 w-72 rounded-2xl bg-[#161722] border border-zinc-700/80 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100"
+              className="absolute left-0 top-full mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-2xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 space-y-0.5"
               onClick={() => setIsModelDropdownOpen(false)}
             >
-              <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
-                Model Intelligence
+              <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider flex items-center justify-between">
+                <span>Model Intelligence</span>
+                {activePlan !== 'pro' && activePlan !== 'max' && (
+                  <span className="text-[10px] text-amber-600 dark:text-amber-400 font-normal normal-case">
+                    PRO unlocks all models
+                  </span>
+                )}
               </div>
-              {models.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => onSelectModel(m.id)}
-                  className={`w-full flex flex-col text-left p-2.5 rounded-xl transition-all ${
-                    selectedModel === m.id
-                      ? 'bg-indigo-600/20 border border-indigo-500/40 text-white'
-                      : 'hover:bg-zinc-800/60 text-zinc-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs">{m.name}</span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-                        m.id === 'gemini-3.8-flash'
-                          ? 'bg-indigo-500/30 text-indigo-300'
-                          : 'bg-emerald-500/30 text-emerald-300'
-                      }`}
-                    >
-                      {m.tag}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-zinc-400 mt-0.5 leading-tight">{m.desc}</span>
-                </button>
-              ))}
+              {models.map((m) => {
+                const isLocked = !canUseModel(m.requiresPro);
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => {
+                      if (isLocked) {
+                        openUpgradeModal('pro_model');
+                      } else {
+                        onSelectModel(m.id);
+                      }
+                    }}
+                    className={`w-full flex flex-col text-left p-2.5 rounded-xl transition-all cursor-pointer ${
+                      selectedModel === m.id
+                        ? 'bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-950 dark:text-white'
+                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60 border border-transparent text-zinc-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-xs truncate">{m.name}</span>
+                        <span className="text-[10px] text-zinc-400 dark:text-zinc-500">{m.provider}</span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isLocked && (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                            <Lock className="w-2.5 h-2.5" />
+                            PRO
+                          </span>
+                        )}
+                        <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${m.badgeClass}`}>
+                          {m.tag}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-tight">{m.desc}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
-
-        {/* Active Conversation Title & AI Auto-Rename */}
-        {conversation && (
-          <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-xl bg-zinc-900/60 border border-zinc-800/60 max-w-sm group">
-            {isEditingTitle ? (
-              <input
-                type="text"
-                value={tempTitle}
-                onChange={(e) => setTempTitle(e.target.value)}
-                onBlur={() => {
-                  if (tempTitle.trim() && onRenameConversation) {
-                    onRenameConversation(conversation.id, tempTitle.trim());
-                  }
-                  setIsEditingTitle(false);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (tempTitle.trim() && onRenameConversation) {
-                      onRenameConversation(conversation.id, tempTitle.trim());
-                    }
-                    setIsEditingTitle(false);
-                  }
-                  if (e.key === 'Escape') setIsEditingTitle(false);
-                }}
-                autoFocus
-                className="bg-transparent text-xs text-white focus:outline-none w-40"
-              />
-            ) : (
-              <span
-                onClick={() => {
-                  setTempTitle(conversation.title);
-                  setIsEditingTitle(true);
-                }}
-                className="text-xs text-zinc-300 font-medium truncate cursor-pointer hover:text-white transition-colors"
-                title="Click to edit title"
-              >
-                {conversation.title || 'Untitled Chat'}
-              </span>
-            )}
-
-            {onAutoSummarizeTitle && (
-              <button
-                onClick={async () => {
-                  const newTitle = await onAutoSummarizeTitle(conversation.id);
-                  if (newTitle) {
-                    setShowAutoRenamedFeedback(true);
-                    setTimeout(() => setShowAutoRenamedFeedback(false), 2000);
-                  }
-                }}
-                disabled={isSummarizingTitle}
-                className="p-1 rounded-lg text-zinc-400 hover:text-indigo-300 hover:bg-zinc-800 transition-colors shrink-0"
-                title="Auto-summarize conversation history and rename with AI"
-              >
-                {isSummarizingTitle ? (
-                  <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin" />
-                ) : showAutoRenamedFeedback ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                )}
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Feature Toggles & Actions */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        {/* Web Search Grounding Toggle */}
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
-          onClick={onToggleWebSearch}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-            webSearch
-              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-xs shadow-cyan-500/20'
-              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 border border-transparent'
-          }`}
-          title="Toggle Google Search Grounding for real-time web access"
+          type="button"
+          onClick={toggleTheme}
+          className="p-2 rounded-xl text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs transition-all cursor-pointer"
+          title={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
+          aria-label={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
         >
-          <Globe className={`w-3.5 h-3.5 ${webSearch ? 'text-cyan-400' : 'text-zinc-500'}`} />
-          <span className="hidden sm:inline">Web Search</span>
-          {webSearch && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />}
+          {resolvedTheme === 'dark' ? (
+            <Sun className="w-4 h-4 text-amber-400" />
+          ) : (
+            <Moon className="w-4 h-4 text-zinc-800" />
+          )}
         </button>
 
-        {/* Deep Reasoning / Thinking Toggle */}
+        {!user && (
+          <button
+            onClick={() => openAuthModal('manual')}
+            className={`flex items-center gap-1.5 ${
+              isSidebarOpen ? 'p-2' : 'px-3 py-1.5'
+            } rounded-xl text-xs font-semibold bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-100 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs transition-all cursor-pointer`}
+            title="Sign in with Google for longer use"
+          >
+            <LogIn className={`${isSidebarOpen ? 'w-4 h-4' : 'w-3.5 h-3.5'} text-zinc-700 dark:text-zinc-200`} />
+            {!isSidebarOpen && <span className="hidden sm:inline">Sign In</span>}
+          </button>
+        )}
+
         <button
-          onClick={onToggleThinking}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-            thinking
-              ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-xs shadow-purple-500/20'
-              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 border border-transparent'
+          onClick={() => openUpgradeModal('manual')}
+          className={`flex items-center gap-1.5 ${
+            isSidebarOpen ? 'p-2' : 'px-3 py-1.5'
+          } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            activePlan === 'pro' || activePlan === 'max'
+              ? 'bg-zinc-900 dark:bg-white text-amber-300 dark:text-zinc-950 border border-zinc-900 dark:border-white shadow-xs hover:bg-zinc-800 dark:hover:bg-zinc-100'
+              : 'bg-gradient-to-r from-white via-zinc-50 to-white dark:from-zinc-900 dark:via-zinc-800 dark:to-zinc-900 hover:bg-white dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-300/90 dark:border-zinc-700 shadow-2xs'
           }`}
-          title="Toggle Deep Reasoning mode for systematic multi-step problem solving"
+          title={
+            activePlan === 'pro' || activePlan === 'max'
+              ? `Chat AI ${activePlan.toUpperCase()} Plan — Manage subscription`
+              : 'Upgrade to Pro or Max for unlimited use'
+          }
         >
-          <Brain className={`w-3.5 h-3.5 ${thinking ? 'text-purple-400' : 'text-zinc-500'}`} />
-          <span className="hidden sm:inline">Deep Think</span>
-          {thinking && <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />}
+          <Crown
+            className={`${isSidebarOpen ? 'w-4 h-4' : 'w-3.5 h-3.5'} ${
+              activePlan === 'pro' || activePlan === 'max'
+                ? 'text-amber-300 dark:text-amber-600'
+                : 'text-amber-500 dark:text-amber-400'
+            }`}
+          />
+          {!isSidebarOpen && (
+            <span className="hidden sm:inline">
+              {activePlan === 'max' ? 'MAX' : activePlan === 'pro' ? 'PRO' : 'Upgrade'}
+            </span>
+          )}
         </button>
 
-        {/* Blackbox Studio Button */}
+        {/* Developer Studio Button */}
         {onOpenStudio && (
           <button
             onClick={onOpenStudio}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-indigo-500/15 via-purple-500/15 to-cyan-500/15 text-indigo-300 hover:text-white border border-indigo-500/30 hover:border-indigo-500/60 shadow-xs transition-all cursor-pointer"
-            title="Open Blackbox AI Developer Studio"
+            className={`flex items-center gap-1.5 ${
+              isSidebarOpen ? 'p-2' : 'px-3 py-1.5'
+            } rounded-xl text-xs font-semibold bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white border border-zinc-200/90 dark:border-zinc-800 shadow-2xs transition-all cursor-pointer`}
+            title="Dev Studio — Open Developer Studio"
           >
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">Blackbox Studio</span>
+            <Zap className={`${isSidebarOpen ? 'w-4 h-4' : 'w-3.5 h-3.5'} text-amber-500 dark:text-amber-400`} />
+            {!isSidebarOpen && <span className="hidden lg:inline">Dev Studio</span>}
           </button>
         )}
 
         {/* Canvas / Artifacts Workspace Toggle */}
         <button
           onClick={onToggleCanvas}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+          className={`relative flex items-center gap-1.5 ${
+            isSidebarOpen ? 'p-2' : 'px-3 py-1.5'
+          } rounded-xl text-xs font-medium transition-all cursor-pointer ${
             isCanvasOpen
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 border border-transparent'
+              ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 border border-zinc-900 dark:border-white shadow-sm'
+              : 'text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs'
           }`}
-          title="Toggle interactive Canvas Workspace"
+          title="Canvas — Toggle interactive Canvas Workspace"
         >
-          <Code2 className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">Canvas</span>
+          <Code2 className={isSidebarOpen ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
+          {!isSidebarOpen && <span className="hidden lg:inline">Canvas</span>}
           {hasActiveArtifact && !isCanvasOpen && (
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span
+              className={`w-2 h-2 rounded-full bg-amber-500 ${
+                isSidebarOpen ? 'absolute top-1 right-1' : ''
+              }`}
+            />
           )}
-        </button>
-
-        <div className="w-px h-4 bg-zinc-800 mx-1 hidden sm:block" />
-
-        {/* Share Copy */}
-        <button
-          onClick={handleShare}
-          className="p-2 rounded-xl text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 transition-colors"
-          title="Copy whole conversation text"
-        >
-          {copiedShare ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
-        </button>
-
-        {/* Clear Thread */}
-        <button
-          onClick={onClearMessages}
-          className="p-2 rounded-xl text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-          title="Clear current chat messages"
-        >
-          <Trash2 className="w-4 h-4" />
         </button>
       </div>
     </header>

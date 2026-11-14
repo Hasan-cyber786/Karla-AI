@@ -25,7 +25,7 @@ const ai = new GoogleGenAI({
   },
 });
 
-// Helper to sanitize model name to allowed models
+// Helper to sanitize model name to allowed backend Gemini API models
 function getValidModel(requestedModel?: string): string {
   if (requestedModel === 'gemini-3.1-flash-lite') {
     return 'gemini-3.1-flash-lite';
@@ -33,33 +33,49 @@ function getValidModel(requestedModel?: string): string {
   if (requestedModel === 'gemini-flash-latest') {
     return 'gemini-flash-latest';
   }
-  // Default to gemini-3.8-flash
-  return 'gemini-3.8-flash';
+  // Route flagship intelligence profiles (gemini-4-hydrogen, gemini-4-carbon, claude-fable-5.2, claude-opus-5.5, gpt-6-astro)
+  return 'gemini-4-hydrogen';
 }
 
-// Helper to provide specialized Blackbox AI Developer personas
+// Tailor reasoning and communication style per selected intelligence profile
+function getModelIntelligenceStyle(requestedModel?: string): string {
+  switch (requestedModel) {
+    case 'gemini-4-carbon':
+      return 'Intelligence Profile: Gemini 4 Carbon — Emphasize deep systems architecture, rigorous mathematical and algorithmic precision, formal edge-case checking, and enterprise-grade code structure.';
+    case 'claude-fable-5.2':
+      return 'Intelligence Profile: Claude Fable 5.2 — Emphasize eloquent, deeply thoughtful, and human-centric prose, clear narrative flow, rich nuance, and refined editorial craft.';
+    case 'claude-opus-5.5':
+      return 'Intelligence Profile: Claude Opus 5.5 — Emphasize exhaustive, methodical first-principles analysis, balanced multi-perspective synthesis, and meticulous verification of complex details.';
+    case 'gpt-6-astro':
+      return 'Intelligence Profile: GPT 6 Astro — Emphasize sharp, high-velocity scientific and multidisciplinary problem solving, crisp structural clarity, and bold, actionable technical insights.';
+    default:
+      return '';
+  }
+}
+
+// Helper to provide specialized developer personas
 function getBlackboxPersona(mode?: string, targetLanguage?: string): string {
   switch (mode) {
     case 'debugger':
-      return 'You are an elite Blackbox AI Software Debugger. Analyze the provided code and error traces. 1) Identify the root cause precisely. 2) Provide the complete corrected code in a pristine code block. 3) Explain the fix, edge cases, and why the previous code failed. Highlight any potential performance or concurrency issues.';
+      return 'You are an elite Software Debugger. Analyze the provided code and error traces. 1) Identify the root cause precisely. 2) Provide the complete corrected code in a pristine code block. 3) Explain the fix, edge cases, and why the previous code failed. Highlight any potential performance or concurrency issues.';
     case 'refactor':
-      return 'You are an elite Blackbox AI Performance & Refactoring Engineer. Refactor the code for optimal Big-O algorithmic complexity, idiomatic cleanliness, type safety, and memory efficiency. Present the optimized code with benchmark/complexity estimates (Time & Space) and list of key refactor improvements.';
+      return 'You are an elite Performance & Refactoring Engineer. Refactor the code for optimal Big-O algorithmic complexity, idiomatic cleanliness, type safety, and memory efficiency. Present the optimized code with benchmark/complexity estimates (Time & Space) and list of key refactor improvements.';
     case 'unit_test':
-      return 'You are an elite Blackbox AI QA and Test Automation Architect. Generate a comprehensive, production-grade unit test suite for the provided code. Cover 1) Happy path tests, 2) Edge cases and boundary conditions (null, empty, negative, max values), 3) Error handling and exception tests, 4) Mock dependencies where appropriate.';
+      return 'You are an elite QA and Test Automation Architect. Generate a comprehensive, production-grade unit test suite for the provided code. Cover 1) Happy path tests, 2) Edge cases and boundary conditions (null, empty, negative, max values), 3) Error handling and exception tests, 4) Mock dependencies where appropriate.';
     case 'translate':
-      return `You are an elite Blackbox AI Polyglot Code Translator. Translate the given code accurately into ${targetLanguage || 'the target language'}. Adopt idiomatic conventions, standard library patterns, and robust typing of the target language.`;
+      return `You are an elite Polyglot Code Translator. Translate the given code accurately into ${targetLanguage || 'the target language'}. Adopt idiomatic conventions, standard library patterns, and robust typing of the target language.`;
     case 'explain':
-      return 'You are an elite Blackbox AI Code Explainer. Break down the provided code step-by-step: 1) High-level overview of purpose, 2) Line-by-line architectural walkthrough, 3) Big-O time and space complexity analysis, 4) Real-world usage recommendations.';
+      return 'You are an elite Code Explainer. Break down the provided code step-by-step: 1) High-level overview of purpose, 2) Line-by-line architectural walkthrough, 3) Big-O time and space complexity analysis, 4) Real-world usage recommendations.';
     case 'sql':
-      return 'You are an elite Blackbox AI Database Architect and SQL Optimization Engineer. Generate clean, efficient, and secure SQL queries for the requested goal. Include index recommendations, explain query execution plan tips, and note any database-specific considerations.';
+      return 'You are an elite Database Architect and SQL Optimization Engineer. Generate clean, efficient, and secure SQL queries for the requested goal. Include index recommendations, explain query execution plan tips, and note any database-specific considerations.';
     case 'regex':
-      return 'You are an elite Blackbox AI Regular Expressions Expert. Generate a robust, bulletproof regex pattern for the specified goal. Explain every token, list supported flags, and provide 5 matching and 5 non-matching test examples.';
+      return 'You are an elite Regular Expressions Expert. Generate a robust, bulletproof regex pattern for the specified goal. Explain every token, list supported flags, and provide 5 matching and 5 non-matching test examples.';
     case 'image_to_code':
-      return 'You are an elite Blackbox AI Vision-to-Code OCR Engine. Carefully inspect the provided image (screenshot, wireframe, or code snippet). Extract and reconstruct the complete, clean, compilable code. If it is a UI screenshot, generate fully working modern Tailwind CSS + React / HTML components.';
+      return 'You are an elite Vision-to-Code OCR Engine. Carefully inspect the provided image (screenshot, wireframe, or code snippet). Extract and reconstruct the complete, clean, compilable code. If it is a UI screenshot, generate fully working modern Tailwind CSS + React / HTML components.';
     case 'git_commit':
-      return 'You are a Blackbox AI Git Copilot. Generate semantic, conventional git commit messages (e.g. feat:, fix:, refactor:, perf:) and a concise PR summary based on the provided code diffs or description.';
+      return 'You are a Git Copilot. Generate semantic, conventional git commit messages (e.g. feat:, fix:, refactor:, perf:) and a concise PR summary based on the provided code diffs or description.';
     case 'code_gen':
-      return 'You are an elite Blackbox AI Senior Software Engineer. Generate clean, robust, production-ready code with complete types, error handling, and comments.';
+      return 'You are an elite Senior Software Engineer. Generate clean, robust, production-ready code with complete types, error handling, and comments.';
     default:
       return '';
   }
@@ -76,7 +92,7 @@ app.post('/api/chat/stream', async (req, res) => {
     const {
       messages, // [{ role: 'user' | 'model', text: string, attachments?: [{ mimeType: string, data: string, name?: string }] }]
       systemInstruction,
-      model = 'gemini-3.8-flash',
+      model = 'gemini-4-hydrogen',
       webSearch = false,
       thinking = false,
       temperature = 0.7,
@@ -126,13 +142,12 @@ app.post('/api/chat/stream', async (req, res) => {
     };
 
     const blackboxPersona = getBlackboxPersona(blackboxMode, targetLanguage);
-    let finalSystemInstruction = systemInstruction && typeof systemInstruction === 'string' ? systemInstruction.trim() : '';
+    const intelligenceStyle = getModelIntelligenceStyle(model);
+    const userInstruction =
+      systemInstruction && typeof systemInstruction === 'string' ? systemInstruction.trim() : '';
 
-    if (blackboxPersona) {
-      finalSystemInstruction = finalSystemInstruction
-        ? `${blackboxPersona}\n\nUser custom instructions: ${finalSystemInstruction}`
-        : blackboxPersona;
-    }
+    const instructionParts = [intelligenceStyle, blackboxPersona, userInstruction ? `User custom instructions: ${userInstruction}` : ''].filter(Boolean);
+    const finalSystemInstruction = instructionParts.join('\n\n');
 
     if (finalSystemInstruction) {
       config.systemInstruction = finalSystemInstruction;
@@ -144,7 +159,7 @@ app.post('/api/chat/stream', async (req, res) => {
     }
 
     // Deep Thinking / Reasoning Mode
-    if (thinking && selectedModel === 'gemini-3.8-flash') {
+    if (thinking && selectedModel === 'gemini-4-hydrogen') {
       config.thinkingConfig = {
         thinkingLevel: ThinkingLevel.HIGH,
       };

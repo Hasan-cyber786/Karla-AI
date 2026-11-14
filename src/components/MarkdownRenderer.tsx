@@ -86,7 +86,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   }, [renderedHtml, codeBlocks]);
 
   return (
-    <div className="prose-ai select-text text-zinc-100">
+    <div className="prose-ai select-text text-zinc-800 dark:text-zinc-200">
       {parts.map((part, i) => {
         if (part.type === 'code' && part.blockData) {
           return (
@@ -130,11 +130,11 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArt
   );
 
   return (
-    <div className="my-4 rounded-xl overflow-hidden border border-zinc-800 bg-[#12131a] shadow-lg">
-      <div className="flex items-center justify-between px-4 py-2 bg-[#1a1b24] border-b border-zinc-800 text-xs text-zinc-400">
+    <div className="my-4 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-sm">
+      <div className="flex items-center justify-between px-4 py-2 bg-gradient-to-r from-zinc-50 via-white to-zinc-100 dark:from-zinc-900 dark:via-zinc-900/95 dark:to-zinc-950 border-b border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400">
         <div className="flex items-center gap-2">
-          <Terminal className="w-3.5 h-3.5 text-indigo-400" />
-          <span className="font-mono font-medium text-zinc-300 uppercase tracking-wider text-[11px]">
+          <Terminal className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" />
+          <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 uppercase tracking-wider text-[11px]">
             {language || 'code'}
           </span>
         </div>
@@ -143,7 +143,7 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArt
           {isPreviewable && onOpenArtifact && (
             <button
               onClick={() => onOpenArtifact(code, language, `${language.toUpperCase()} Artifact`)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs transition-colors cursor-pointer"
               title="Open in interactive side-by-side Canvas / Artifacts preview"
             >
               <Code className="w-3 h-3" />
@@ -153,13 +153,13 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArt
 
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-zinc-800 text-zinc-300 hover:text-white transition-colors cursor-pointer text-xs"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer text-xs"
             title="Copy code to clipboard"
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-400 font-medium">Copied</span>
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">Copied</span>
               </>
             ) : (
               <>
@@ -171,7 +171,7 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArt
         </div>
       </div>
 
-      <div className="p-4 overflow-x-auto text-[13px] leading-relaxed font-mono text-zinc-200 bg-[#0c0d14]">
+      <div className="p-4 overflow-x-auto text-[13px] leading-relaxed font-mono text-zinc-900 dark:text-zinc-100 bg-zinc-50/70 dark:bg-zinc-950">
         <pre className="m-0 p-0">
           <code>{code}</code>
         </pre>

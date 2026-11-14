@@ -89,21 +89,21 @@ export const AudioVoicePlayer: React.FC<AudioVoicePlayerProps> = ({ text, defaul
       <button
         onClick={handlePlayTTS}
         disabled={isLoading}
-        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all ${
+        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
           isPlaying
-            ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-            : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80'
+            ? 'bg-zinc-900 text-white border border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+            : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
         }`}
         title={isPlaying ? 'Pause voice' : 'Listen with Gemini TTS'}
       >
         {isLoading ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-700 dark:text-zinc-300" />
         ) : isPlaying ? (
           <div className="flex items-center gap-1">
             <span className="flex items-end gap-0.5 h-3 w-3">
-              <span className="w-0.5 bg-indigo-400 h-full animate-bounce" />
-              <span className="w-0.5 bg-indigo-400 h-2/3 animate-bounce delay-75" />
-              <span className="w-0.5 bg-indigo-400 h-full animate-bounce delay-150" />
+              <span className="w-0.5 bg-white dark:bg-zinc-900 h-full animate-bounce" />
+              <span className="w-0.5 bg-white dark:bg-zinc-900 h-2/3 animate-bounce delay-75" />
+              <span className="w-0.5 bg-white dark:bg-zinc-900 h-full animate-bounce delay-150" />
             </span>
             <span>Playing</span>
           </div>
@@ -118,7 +118,7 @@ export const AudioVoicePlayer: React.FC<AudioVoicePlayerProps> = ({ text, defaul
       {isPlaying && (
         <button
           onClick={handleStop}
-          className="p-1 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-zinc-800/80 text-xs transition-colors"
+          className="p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs transition-colors cursor-pointer"
           title="Stop reading"
         >
           <Square className="w-3 h-3 fill-current" />

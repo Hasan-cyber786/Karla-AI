@@ -4,16 +4,31 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Chat AI</title>
-    <meta name="description" content="Next-generation AI chat and developer platform featuring live streaming, web search grounding, Blackbox AI developer modes, interactive code sandbox, voice output, and artifacts canvas." />
+    <meta name="description" content="Next-generation AI chat and developer platform featuring live streaming, web search grounding, developer modes, interactive code sandbox, voice output, and artifacts canvas." />
     <meta property="og:title" content="Chat AI" />
-    <meta property="og:description" content="Next-generation AI chat and developer platform featuring live streaming, web search grounding, Blackbox AI developer modes, interactive code sandbox, voice output, and artifacts canvas." />
+    <meta property="og:description" content="Next-generation AI chat and developer platform featuring live streaming, web search grounding, developer modes, interactive code sandbox, voice output, and artifacts canvas." />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/aistudio/Black___White_Initial_Letter_Typography_Badge_MonogramLogo_37b0e400.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="/assets/aistudio/Black___White_Initial_Letter_Typography_Badge_MonogramLogo_37b0e400.png" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/Black___White_Initial_Letter_Typography_Badge_MonogramLogo_37b0e400.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('omnichat_theme_v1');
+          var isDark = saved === 'dark' || (saved === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#0d0d12] text-zinc-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+  <body class="bg-gradient-to-br from-white via-zinc-50 to-zinc-100 dark:from-zinc-950 dark:via-[#0e0e11] dark:to-zinc-900 text-zinc-900 dark:text-zinc-100 antialiased selection:bg-zinc-900/10 dark:selection:bg-white/15 selection:text-zinc-900 dark:selection:text-white min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

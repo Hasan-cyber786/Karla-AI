@@ -8,6 +8,7 @@ import {
   saveSettings,
   createStarterConversation,
 } from './lib/storage';
+import { getModelById } from './lib/models';
 import { Conversation, Message, Attachment, AppSettings, PromptTemplate, BlackboxDevMode } from './types/chat';
 import { Sidebar } from './components/Sidebar';
 import { ChatHeader } from './components/ChatHeader';
@@ -20,13 +21,20 @@ import { EmptyChatHero } from './components/EmptyChatHero';
 import { PromptTemplatesModal } from './components/PromptTemplatesModal';
 import { SettingsModal } from './components/SettingsModal';
 import { BlackboxStudioModal } from './components/BlackboxStudioModal';
+import { AuthGateModal } from './components/AuthGateModal';
+import { UpgradePlanModal } from './components/UpgradePlanModal';
+import { useAuthPlan } from './contexts/AuthPlanContext';
+import {
+  deleteConversationFromFirestore,
+  loadConversationsFromFirestore,
+  upsertChatMessageInFirestore,
+  upsertConversationMetadata,
+} from './lib/firestoreSync';
 import {
   Copy,
   Check,
   RotateCcw,
   Sparkles,
-  User,
-  Bot,
   Brain,
   ChevronDown,
   ChevronUp,
@@ -73,6 +81,15 @@ export default function App() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const {
+    user,
+    authReady,
+    canSendMessage,
+    recordMessageSent,
+    openAuthModal,
+    openUpgradeModal,
+    canUseModel,
+  } = useAuthPlan();
 
   // Persist conversations
   useEffect(() => {
@@ -90,6 +107,50 @@ export default function App() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  // Fall back to default free model if user signs out or downgrades from Pro
+  useEffect(() => {
+    const modelInfo = getModelById(selectedModel);
+    if (modelInfo.requiresPro && !canUseModel(modelInfo.requiresPro)) {
+      setSelectedModel('gemini-4-hydrogen');
+    }
+  }, [selectedModel, canUseModel]);
+
+  // Load & sync Firestore conversations when authenticated
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let cancelled = false;
+
+    const syncFromFirestore = async () => {
+      try {
+        const remote = await loadConversationsFromFirestore(user.uid);
+        if (cancelled) return;
+
+        if (remote.length > 0) {
+          setConversations(remote);
+          setActiveId((prev) =>
+            prev && remote.some((c) => c.id === prev) ? prev : remote[0].id
+          );
+        } else {
+          // Upload any non-empty local guest conversations into the newly signed-in account
+          const localWithMessages = conversations.filter((c) => c.messages.length > 0);
+          for (const conv of localWithMessages) {
+            await upsertConversationMetadata(user.uid, conv);
+            for (const msg of conv.messages) {
+              await upsertChatMessageInFirestore(user.uid, conv.id, msg);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Failed to sync conversations from Firestore:', err);
+      }
+    };
+
+    syncFromFirestore();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid]);
 
 
   const currentConversation = conversations.find((c) => c.id === activeId) || null;
@@ -133,6 +194,11 @@ export default function App() {
 
   // Delete conversation
   const handleDeleteConversation = (id: string) => {
+    if (user) {
+      deleteConversationFromFirestore(user.uid, id).catch((err) =>
+        console.error('Failed to delete conversation from Firestore:', err)
+      );
+    }
     setConversations((prev) => {
       const remaining = prev.filter((c) => c.id !== id);
       if (remaining.length === 0) {
@@ -150,14 +216,36 @@ export default function App() {
   // Rename conversation
   const handleRenameConversation = (id: string, newTitle: string) => {
     setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, title: newTitle, updatedAt: Date.now() } : c))
+      prev.map((c) => {
+        if (c.id === id) {
+          const updated = { ...c, title: newTitle, updatedAt: Date.now() };
+          if (user && updated.messages.length > 0) {
+            upsertConversationMetadata(user.uid, updated).catch((err) =>
+              console.error('Failed to update conversation title in Firestore:', err)
+            );
+          }
+          return updated;
+        }
+        return c;
+      })
     );
   };
 
   // Pin toggle
   const handleTogglePin = (id: string) => {
     setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, isPinned: !c.isPinned } : c))
+      prev.map((c) => {
+        if (c.id === id) {
+          const updated = { ...c, isPinned: !c.isPinned };
+          if (user && updated.messages.length > 0) {
+            upsertConversationMetadata(user.uid, updated).catch((err) =>
+              console.error('Failed to update pin status in Firestore:', err)
+            );
+          }
+          return updated;
+        }
+        return c;
+      })
     );
   };
 
@@ -187,9 +275,32 @@ export default function App() {
     overrideMode?: BlackboxDevMode,
     overrideLang?: string
   ) => {
-    if (!activeId) {
-      handleNewChat();
+    const gate = canSendMessage();
+    if (!gate.allowed) {
+      if (gate.gate === 'auth') {
+        openAuthModal('guest_limit');
+      } else {
+        openUpgradeModal('daily_limit');
+      }
       return;
+    }
+
+    let targetChatId = activeId;
+    let targetConv = currentConversation;
+
+    if (!targetChatId) {
+      const newChat: Conversation = {
+        id: 'chat-' + Date.now(),
+        title: 'New Conversation',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        model: selectedModel,
+        messages: [],
+      };
+      setConversations((prev) => [newChat, ...prev]);
+      setActiveId(newChat.id);
+      targetChatId = newChat.id;
+      targetConv = newChat;
     }
 
     const effectiveMode = overrideMode || blackboxMode;
@@ -213,13 +324,15 @@ export default function App() {
       modelUsed: selectedModel,
     };
 
-    const targetConv = currentConversation;
     const isFirstUserMessage = !targetConv || targetConv.messages.length === 0;
+
+    // Record usage quota
+    recordMessageSent().catch((err) => console.error('Failed to record usage:', err));
 
     // Update conversation with user message and streaming placeholder
     setConversations((prev) =>
       prev.map((c) => {
-        if (c.id === activeId) {
+        if (c.id === targetChatId) {
           return {
             ...c,
             updatedAt: Date.now(),
@@ -230,20 +343,36 @@ export default function App() {
       })
     );
 
+    // Sync conversation metadata & user message to Firestore if signed in
+    if (user) {
+      const convMeta: Conversation = {
+        id: targetChatId,
+        title: targetConv?.title || 'New Conversation',
+        createdAt: targetConv?.createdAt || Date.now(),
+        updatedAt: Date.now(),
+        model: selectedModel,
+        isPinned: targetConv?.isPinned || false,
+        messages: [],
+      };
+      upsertConversationMetadata(user.uid, convMeta)
+        .then(() => upsertChatMessageInFirestore(user.uid, targetChatId!, userMessage))
+        .catch((err) => console.error('Failed to sync message to Firestore:', err));
+    }
+
     // Auto-generate title if this is the first message
     if (isFirstUserMessage) {
-      generateTitleForChat(activeId, text);
+      generateTitleForChat(targetChatId, text);
     } else {
       // Check if user is requesting a rename of the chat
       const isRenameRequest = /(?:rename|give|change|update).*(?:chat|conversation|title)|(?:summarize.*title)|(?:suggest.*title)/i.test(text);
       if (isRenameRequest && targetConv && targetConv.messages.length > 0) {
-        handleAutoSummarizeTitle(activeId);
+        handleAutoSummarizeTitle(targetChatId);
       }
     }
 
     // Call streaming API
     await streamResponse(
-      activeId,
+      targetChatId,
       assistantMessageId,
       [...(targetConv?.messages || []), userMessage],
       effectiveMode,
@@ -254,6 +383,18 @@ export default function App() {
   // Regenerate last response
   const handleRegenerate = async (messageIndex: number) => {
     if (!currentConversation || isStreaming || !activeId) return;
+    const gate = canSendMessage();
+    if (!gate.allowed) {
+      if (gate.gate === 'auth') {
+        openAuthModal('guest_limit');
+      } else {
+        openUpgradeModal('daily_limit');
+      }
+      return;
+    }
+
+    recordMessageSent().catch((err) => console.error('Failed to record usage:', err));
+
     const historyToKeep = currentConversation.messages.slice(0, messageIndex);
 
     const assistantMessageId = 'msg-asst-' + Date.now();
@@ -294,7 +435,18 @@ export default function App() {
         const data = await res.json();
         if (data.title) {
           setConversations((prev) =>
-            prev.map((c) => (c.id === convId ? { ...c, title: data.title } : c))
+            prev.map((c) => {
+              if (c.id === convId) {
+                const updated = { ...c, title: data.title };
+                if (user) {
+                  upsertConversationMetadata(user.uid, updated).catch((err) =>
+                    console.error('Failed to sync generated title:', err)
+                  );
+                }
+                return updated;
+              }
+              return c;
+            })
           );
         }
       }
@@ -487,6 +639,17 @@ export default function App() {
           return c;
         })
       );
+
+      // Persist finalized assistant message to Firestore when signed in
+      if (user && accumulatedContent) {
+        upsertChatMessageInFirestore(user.uid, convId, {
+          id: messageId,
+          role: 'assistant',
+          content: accumulatedContent,
+          timestamp: Date.now(),
+          modelUsed: selectedModel,
+        }).catch((err) => console.error('Failed to save assistant response to Firestore:', err));
+      }
     }
   };
 
@@ -516,7 +679,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0d0d14] text-zinc-100 font-sans">
+    <div className="flex h-screen w-screen overflow-hidden bg-[radial-gradient(ellipse_at_top_left,_rgba(255,255,255,1),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(228,228,231,0.55),_transparent_55%),linear-gradient(135deg,_#ffffff_0%,_#fafafa_48%,_#f4f4f5_100%)] dark:bg-[radial-gradient(ellipse_at_top_left,_rgba(39,39,42,0.45),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(24,24,27,0.8),_transparent_55%),linear-gradient(135deg,_#09090b_0%,_#0e0e11_48%,_#141418_100%)] text-zinc-900 dark:text-zinc-100 font-sans transition-colors duration-200">
       {/* ChatGPT-style Left Sidebar */}
       <Sidebar
         conversations={conversations}
@@ -538,28 +701,20 @@ export default function App() {
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top Header */}
         <ChatHeader
-          conversation={currentConversation}
+          isSidebarOpen={isSidebarOpen}
           selectedModel={selectedModel}
           onSelectModel={setSelectedModel}
-          webSearch={webSearch}
-          onToggleWebSearch={() => setWebSearch(!webSearch)}
-          thinking={thinking}
-          onToggleThinking={() => setThinking(!thinking)}
           isCanvasOpen={isCanvasOpen}
           onToggleCanvas={() => setIsCanvasOpen(!isCanvasOpen)}
-          onClearMessages={handleClearMessages}
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
           hasActiveArtifact={!!activeArtifact}
-          onAutoSummarizeTitle={handleAutoSummarizeTitle}
-          isSummarizingTitle={summarizingTitleId === activeId}
-          onRenameConversation={handleRenameConversation}
           onOpenStudio={() => setIsStudioModalOpen(true)}
         />
 
         {/* Content Body */}
         <div className="flex-1 flex overflow-hidden">
           {/* Chat Messages Column */}
-          <div className="flex-1 flex flex-col h-full min-w-0 relative bg-[#0d0d14]">
+          <div className="flex-1 flex flex-col h-full min-w-0 relative bg-transparent">
             {/* Messages Scroll Area */}
             <div
               ref={chatScrollContainerRef}
@@ -579,23 +734,16 @@ export default function App() {
                     return (
                       <div
                         key={message.id}
-                        className={`flex gap-3.5 sm:gap-4 ${
+                        className={`flex ${
                           isUser ? 'justify-end' : 'justify-start'
                         } group animate-in fade-in duration-200`}
                       >
-                        {/* Avatar */}
-                        {!isUser && (
-                          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 flex items-center justify-center shrink-0 shadow-md shadow-indigo-500/20 mt-0.5">
-                            <Bot className="w-4 h-4 text-white" />
-                          </div>
-                        )}
-
                         {/* Message Bubble & Content */}
                         <div
                           className={`max-w-[88%] sm:max-w-[80%] rounded-2xl ${
                             isUser
-                              ? 'bg-[#212330] text-zinc-100 px-4 py-3 border border-zinc-700/60 shadow-md'
-                              : 'w-full bg-[#13141e] border border-zinc-800/80 px-4 sm:px-6 py-4 rounded-2xl shadow-lg'
+                              ? 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 dark:from-zinc-100 dark:via-white dark:to-zinc-200 text-white dark:text-zinc-950 px-4 py-3 border border-zinc-800 dark:border-zinc-200 shadow-md shadow-zinc-900/10 dark:shadow-black/30'
+                              : 'w-full bg-white/85 dark:bg-zinc-900/75 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800/90 text-zinc-900 dark:text-zinc-100 px-4 sm:px-6 py-4 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.28)]'
                           }`}
                         >
                           {/* Attachments if user message */}
@@ -604,7 +752,7 @@ export default function App() {
                               {message.attachments.map((att) => (
                                 <div
                                   key={att.id}
-                                  className="rounded-xl overflow-hidden border border-zinc-700 bg-black/40"
+                                  className="rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800"
                                 >
                                   {att.mimeType.startsWith('image/') ? (
                                     <img
@@ -613,7 +761,7 @@ export default function App() {
                                       className="max-h-56 max-w-xs object-cover rounded-xl"
                                     />
                                   ) : (
-                                    <div className="p-2 text-xs font-mono text-zinc-300">
+                                    <div className="p-2 text-xs font-mono text-zinc-700 dark:text-zinc-200">
                                       📄 {att.name}
                                     </div>
                                   )}
@@ -624,15 +772,15 @@ export default function App() {
 
                           {/* Message Body */}
                           {isUser ? (
-                            <div className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-100">
+                            <div className="whitespace-pre-wrap text-sm leading-relaxed text-white dark:text-zinc-950">
                               {message.content}
                             </div>
                           ) : (
                             <div>
                               {/* Deep Reasoning Box if thinking was used */}
                               {thinking && message.isStreaming && !message.content && (
-                                <div className="mb-3 p-3 rounded-xl bg-purple-950/20 border border-purple-500/30 flex items-center gap-2 text-xs text-purple-300 animate-pulse">
-                                  <Brain className="w-4 h-4 text-purple-400 animate-spin" />
+                                <div className="mb-3 p-3 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200 animate-pulse">
+                                  <Brain className="w-4 h-4 text-zinc-700 dark:text-zinc-200 animate-spin" />
                                   <span>Reasoning and formulating response step by step...</span>
                                 </div>
                               )}
@@ -651,17 +799,17 @@ export default function App() {
 
                               {/* Assistant Action Toolbar */}
                               {!message.isStreaming && message.content && (
-                                <div className="mt-4 pt-3 border-t border-zinc-800/60 flex items-center justify-between text-xs text-zinc-400">
+                                <div className="mt-4 pt-3 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
                                   <div className="flex items-center gap-1 sm:gap-2">
                                     <button
                                       onClick={() => handleCopyMessage(message.id, message.content)}
-                                      className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
+                                      className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
                                       title="Copy response"
                                     >
                                       {isCopied ? (
                                         <>
-                                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                          <span className="text-emerald-400">Copied</span>
+                                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">Copied</span>
                                         </>
                                       ) : (
                                         <>
@@ -680,7 +828,7 @@ export default function App() {
                                     {/* Regenerate button */}
                                     <button
                                       onClick={() => handleRegenerate(idx)}
-                                      className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
+                                      className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
                                       title="Regenerate this response"
                                     >
                                       <RotateCcw className="w-3.5 h-3.5" />
@@ -688,21 +836,14 @@ export default function App() {
                                     </button>
                                   </div>
 
-                                  <div className="text-[11px] text-zinc-500 font-mono flex items-center gap-1.5">
-                                    <span>{message.modelUsed || selectedModel}</span>
+                                  <div className="text-[11px] text-zinc-400 dark:text-zinc-500 font-mono flex items-center gap-1.5">
+                                    <span>{getModelById(message.modelUsed || selectedModel).name}</span>
                                   </div>
                                 </div>
                               )}
                             </div>
                           )}
                         </div>
-
-                        {/* User Avatar */}
-                        {isUser && (
-                          <div className="w-8 h-8 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                            <User className="w-4 h-4 text-zinc-300" />
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -730,7 +871,7 @@ export default function App() {
 
           {/* Interactive Side-by-Side Artifacts / Canvas Workspace */}
           {isCanvasOpen && (
-            <div className="w-full md:w-[48%] h-full shrink-0 border-l border-zinc-800">
+            <div className="w-full md:w-[48%] h-full shrink-0 border-l border-zinc-200 dark:border-zinc-800">
               <CodeArtifactViewer
                 artifact={activeArtifact}
                 onClose={() => setIsCanvasOpen(false)}
@@ -764,6 +905,10 @@ export default function App() {
           setSelectedModel(newSettings.defaultModel);
         }}
       />
+
+      {/* Sign-In & Paid Upgrade Modals */}
+      <AuthGateModal />
+      <UpgradePlanModal />
     </div>
   );
 }

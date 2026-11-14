@@ -7,7 +7,7 @@ const STORAGE_KEYS = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  defaultModel: 'gemini-3.8-flash',
+  defaultModel: 'gemini-4-hydrogen',
   enableWebSearch: false,
   enableThinking: false,
   ttsVoice: 'Kore',
@@ -77,14 +77,16 @@ export function getStoredConversations(): Conversation[] {
     if (Array.isArray(parsed) && parsed.length > 0) {
       // Remove legacy starter welcome message so the front page starts clean
       return parsed.map((c: Conversation) => {
+        const updatedModel = c.model === 'gemini-3.8-flash' ? 'gemini-4-hydrogen' : c.model;
         if (c.messages?.some((m: any) => m.id === 'msg-welcome-ai')) {
           return {
             ...c,
+            model: updatedModel,
             title: 'New Conversation',
             messages: c.messages.filter((m: any) => m.id !== 'msg-welcome-ai'),
           };
         }
-        return c;
+        return { ...c, model: updatedModel };
       });
     }
     return [createStarterConversation()];
@@ -122,7 +124,11 @@ export function getStoredSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (parsed.defaultModel === 'gemini-3.8-flash') {
+      parsed.defaultModel = 'gemini-4-hydrogen';
+    }
+    return parsed;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -143,7 +149,7 @@ export function createStarterConversation(): Conversation {
     title: 'New Conversation',
     createdAt: Date.now(),
     updatedAt: Date.now(),
-    model: 'gemini-3.8-flash',
+    model: 'gemini-4-hydrogen',
     messages: [],
   };
 }
