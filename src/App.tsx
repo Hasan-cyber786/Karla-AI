@@ -35,7 +35,6 @@ import {
   Check,
   RotateCcw,
   Sparkles,
-  Brain,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -542,19 +541,13 @@ export default function App() {
       const decoder = new TextDecoder();
       let buffer = '';
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n\n');
-        buffer = lines.pop() || '';
-
+      const processSseEvent = (rawEvent: string) => {
+        const lines = rawEvent.split(/\r?\n/);
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed.startsWith('data: ')) continue;
           const jsonStr = trimmed.substring(6);
-          if (jsonStr === '[DONE]') break;
+          if (jsonStr === '[DONE]') return;
 
           try {
             const data = JSON.parse(jsonStr);
@@ -594,6 +587,27 @@ export default function App() {
             console.error('Failed to parse SSE chunk:', e);
           }
         }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split(/\r?\n\r?\n/);
+        buffer = events.pop() || '';
+
+        for (const evt of events) {
+          if (evt.trim()) processSseEvent(evt);
+        }
+      }
+
+      if (buffer.trim()) {
+        processSseEvent(buffer);
+      }
+
+      if (!accumulatedContent.trim()) {
+        accumulatedContent = '*No response was returned. Please try sending your message again.*';
       }
 
       // Check if code block in response can automatically be suggested in Canvas
@@ -743,7 +757,7 @@ export default function App() {
                           className={`max-w-[88%] sm:max-w-[80%] rounded-2xl ${
                             isUser
                               ? 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 dark:from-zinc-100 dark:via-white dark:to-zinc-200 text-white dark:text-zinc-950 px-4 py-3 border border-zinc-800 dark:border-zinc-200 shadow-md shadow-zinc-900/10 dark:shadow-black/30'
-                              : 'w-full bg-white/85 dark:bg-zinc-900/75 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800/90 text-zinc-900 dark:text-zinc-100 px-4 sm:px-6 py-4 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.28)]'
+                              : `${!message.content && message.isStreaming ? 'w-fit px-4 py-2.5' : 'w-full px-4 sm:px-6 py-4'} bg-white/85 dark:bg-zinc-900/75 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800/90 text-zinc-900 dark:text-zinc-100 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.28)]`
                           }`}
                         >
                           {/* Attachments if user message */}
@@ -777,25 +791,32 @@ export default function App() {
                             </div>
                           ) : (
                             <div>
-                              {/* Deep Reasoning Box if thinking was used */}
-                              {thinking && message.isStreaming && !message.content && (
-                                <div className="mb-3 p-3 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200 animate-pulse">
-                                  <Brain className="w-4 h-4 text-zinc-700 dark:text-zinc-200 animate-spin" />
-                                  <span>Reasoning and formulating response step by step...</span>
+                              {/* Thinking dots indicator while waiting for first token */}
+                              {message.isStreaming && !message.content ? (
+                                <div
+                                  className="inline-flex items-center gap-1.5 py-1.5 px-0.5"
+                                  role="status"
+                                  aria-label="Thinking"
+                                >
+                                  <span className="thinking-dot" />
+                                  <span className="thinking-dot" />
+                                  <span className="thinking-dot" />
                                 </div>
-                              )}
+                              ) : (
+                                <>
+                                  {/* Web Grounding Sources (if search was enabled) */}
+                                  {message.groundingMetadata && (
+                                    <GroundingSources metadata={message.groundingMetadata} />
+                                  )}
 
-                              {/* Web Grounding Sources (if search was enabled) */}
-                              {message.groundingMetadata && (
-                                <GroundingSources metadata={message.groundingMetadata} />
+                                  {/* Formatted Markdown Content */}
+                                  <MarkdownRenderer
+                                    content={message.content}
+                                    isStreaming={message.isStreaming}
+                                    onOpenArtifact={handleOpenArtifact}
+                                  />
+                                </>
                               )}
-
-                              {/* Formatted Markdown Content */}
-                              <MarkdownRenderer
-                                content={message.content}
-                                isStreaming={message.isStreaming}
-                                onOpenArtifact={handleOpenArtifact}
-                              />
 
                               {/* Assistant Action Toolbar */}
                               {!message.isStreaming && message.content && (

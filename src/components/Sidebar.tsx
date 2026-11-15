@@ -19,8 +19,9 @@ import {
 import { Conversation } from '../types/chat';
 import { useAuthPlan } from '../contexts/AuthPlanContext';
 
-const APP_LOGO_SRC =
-  '/assets/aistudio/Black___White_Initial_Letter_Typography_Badge_MonogramLogo_37b0e400.png';
+import karlaLogo from '../assets/images/karla_app_logo_1794739125409.jpg';
+
+const APP_LOGO_SRC = karlaLogo;
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -97,7 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const exportConversation = (conv: Conversation) => {
     const markdown = `# ${conv.title}\n\n*Created: ${new Date(conv.createdAt).toLocaleString()}*\n\n---\n\n` +
       conv.messages
-        .map((m) => `### ${m.role === 'user' ? 'User' : 'Chat AI'}\n\n${m.content}\n\n`)
+        .map((m) => `### ${m.role === 'user' ? 'User' : 'Karla'}\n\n${m.content}\n\n`)
         .join('\n');
 
     const blob = new Blob([markdown], { type: 'text/markdown' });
@@ -130,12 +131,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center gap-2.5">
             <img
               src={APP_LOGO_SRC}
-              alt="Chat AI Logo"
+              alt="Karla Logo"
+              referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-xl object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs shrink-0"
             />
             <div>
               <div className="font-bold text-sm text-zinc-900 dark:text-zinc-100 tracking-tight flex items-center gap-1.5">
-                <span>Chat AI</span>
+                <span>Karla</span>
                 <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 uppercase">
                   {activePlan === 'guest' ? 'TRIAL' : activePlan}
                 </span>

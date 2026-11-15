@@ -2,7 +2,7 @@ export type PaidPlanTier = 'free' | 'pro' | 'max';
 export type PlanTier = 'guest' | PaidPlanTier;
 export type BillingCycle = 'monthly' | 'annual';
 
-export const GUEST_MESSAGE_LIMIT = 5;
+export const GUEST_MESSAGE_LIMIT = 20;
 export const FREE_DAILY_MESSAGE_LIMIT = 25;
 
 export interface PlanDefinition {
@@ -29,7 +29,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     messageLimitLabel: '25 messages / day',
     features: [
       'Google account sign-in & cloud history sync',
-      '25 messages per day (5x longer than guest trial)',
+      '25 messages per day (resets daily)',
       'Gemini 4 Hydrogen, Gemini 4 Carbon, GPT 6 Astro & Flash Lite',
       'Voice dictation, TTS read-aloud & Canvas preview',
     ],

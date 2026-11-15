@@ -109,7 +109,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -142,42 +142,54 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     }
   };
 
-  // Handle file uploads (Images, Docs, Code)
+  // Handle file uploads (Images, PDFs, Audio, Docs, Code)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
 
     Array.from(files).forEach((file) => {
-      if (file.size > 15 * 1024 * 1024) {
+      if (file.size > 20 * 1024 * 1024) {
         return;
       }
 
       const reader = new FileReader();
+      const lowerName = file.name.toLowerCase();
+      const isBinaryMultimodal =
+        file.type.startsWith('image/') ||
+        file.type === 'application/pdf' ||
+        lowerName.endsWith('.pdf') ||
+        file.type.startsWith('audio/') ||
+        file.type.startsWith('video/');
 
-      if (file.type.startsWith('image/')) {
+      if (isBinaryMultimodal) {
         reader.onload = () => {
-          const base64Data = (reader.result as string).split(',')[1];
+          const result = reader.result as string;
+          const base64Data = result.includes(',') ? result.split(',')[1] : result;
+          const resolvedMime =
+            file.type ||
+            (lowerName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
+
           setAttachments((prev) => [
             ...prev,
             {
               id: 'att-' + Math.random().toString(36).substring(2, 9),
               name: file.name,
-              mimeType: file.type || 'image/png',
+              mimeType: resolvedMime,
               data: base64Data,
               size: file.size,
             },
           ]);
-
-          // Auto-switch to image_to_code if image uploaded and in general mode
-          if (blackboxMode === 'general') {
-            onSelectBlackboxMode('image_to_code');
-          }
         };
         reader.readAsDataURL(file);
       } else {
         reader.onload = () => {
-          const content = reader.result as string;
-          const base64Data = btoa(unescape(encodeURIComponent(content)));
+          const content = (reader.result as string) || '';
+          const bytes = new TextEncoder().encode(content);
+          let binary = '';
+          for (let i = 0; i < bytes.length; i++) {
+            binary += String.fromCharCode(bytes[i]);
+          }
+          const base64Data = btoa(binary);
           setAttachments((prev) => [
             ...prev,
             {
@@ -260,10 +272,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         size: approxBytes,
       },
     ]);
-
-    if (blackboxMode === 'general') {
-      onSelectBlackboxMode('image_to_code');
-    }
 
     closeCamera();
   };
@@ -496,7 +504,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.html,.css,.sql,.go,.rs,.java,.cpp,.c,.yaml,.yml,.xml,.log"
+          accept=".pdf,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.html,.css,.sql,.go,.rs,.java,.cpp,.c,.h,.yaml,.yml,.xml,.log,.sh,.rb,.php,image/*,audio/*"
           onChange={handleFileUpload}
           className="hidden"
         />
@@ -610,6 +618,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
               {/* Voice Dictation Button */}
               <button
+                type="button"
                 onClick={isRecording ? stopRecording : startRecording}
                 className={`flex items-center justify-center w-9 h-9 rounded-full transition-all cursor-pointer ${
                   isRecording
@@ -653,6 +662,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             <div className="flex items-center gap-2">
               {isStreaming ? (
                 <button
+                  type="button"
                   onClick={onStopStreaming}
                   className="flex items-center justify-center w-9 h-9 rounded-full bg-zinc-900 dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-200 text-white dark:text-zinc-950 border border-zinc-900 dark:border-white transition-all shadow-md cursor-pointer"
                   title="Stop generation"
@@ -661,6 +671,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleSend}
                   disabled={!text.trim() && attachments.length === 0}
                   className={`flex items-center justify-center w-9 h-9 rounded-full transition-all duration-200 ${

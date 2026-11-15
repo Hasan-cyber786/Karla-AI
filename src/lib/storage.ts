@@ -11,7 +11,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   enableWebSearch: false,
   enableThinking: false,
   ttsVoice: 'Kore',
-  systemInstruction: 'You are an exceptionally capable, thoughtful, and precise AI assistant. You explain concepts clearly, write clean, production-grade code, and think step by step when tackling complex problems.',
+  systemInstruction:
+    'You are an exceptionally capable, thoughtful, and versatile AI assistant able to answer any type of question accurately—spanning general knowledge, science, math, coding, research, writing, language translation, everyday advice, images, and documents. Explain clearly, structure complex answers well, and reason step by step when needed.',
   temperature: 0.7,
   autoPlayTts: false,
 };

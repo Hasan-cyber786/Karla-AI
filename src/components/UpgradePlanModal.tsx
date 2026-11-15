@@ -96,7 +96,7 @@ export const UpgradePlanModal: React.FC = () => {
           <div className="text-center max-w-2xl mx-auto">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 mb-3 shadow-xs">
               <Crown className="w-3.5 h-3.5 text-amber-500" />
-              <span>Chat AI Plans & Upgrades</span>
+              <span>Karla Plans & Upgrades</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
               Upgrade for Unlimited Intelligence
@@ -151,7 +151,7 @@ export const UpgradePlanModal: React.FC = () => {
                     Plan Upgrade Summary
                   </span>
                   <h3 className="text-lg font-bold text-zinc-900 dark:text-white mt-0.5">
-                    Chat AI {checkoutPlan.name} ({billingCycle === 'annual' ? 'Annual' : 'Monthly'})
+                    Karla {checkoutPlan.name} ({billingCycle === 'annual' ? 'Annual' : 'Monthly'})
                   </h3>
                 </div>
                 <div className="text-right">

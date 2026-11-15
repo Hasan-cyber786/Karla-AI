@@ -160,7 +160,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           }`}
           title={
             activePlan === 'pro' || activePlan === 'max'
-              ? `Chat AI ${activePlan.toUpperCase()} Plan — Manage subscription`
+              ? `Karla ${activePlan.toUpperCase()} Plan — Manage subscription`
               : 'Upgrade to Pro or Max for unlimited use'
           }
         >

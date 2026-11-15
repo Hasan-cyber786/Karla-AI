@@ -198,3 +198,41 @@
 .dark .streaming-cursor {
   background-color: #fafafa;
 }
+
+/* Swiping three-dot thinking indicator */
+@keyframes thinkingSwipe {
+  0%, 80%, 100% {
+    transform: translateX(0) scale(0.75);
+    opacity: 0.28;
+  }
+  40% {
+    transform: translateX(3px) scale(1.15);
+    opacity: 1;
+  }
+}
+
+.thinking-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #52525b;
+  animation: thinkingSwipe 1.15s infinite ease-in-out;
+}
+
+.dark .thinking-dot {
+  background-color: #d4d4d8;
+}
+
+.thinking-dot:nth-child(1) {
+  animation-delay: 0ms;
+}
+
+.thinking-dot:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.thinking-dot:nth-child(3) {
+  animation-delay: 320ms;
+}
+

@@ -2,8 +2,9 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Search, X, MessageSquare, Pin, User } from 'lucide-react';
 import { Conversation } from '../types/chat';
 
-const APP_LOGO_SRC =
-  '/assets/aistudio/Black___White_Initial_Letter_Typography_Badge_MonogramLogo_37b0e400.png';
+import karlaLogo from '../assets/images/karla_app_logo_1794739125409.jpg';
+
+const APP_LOGO_SRC = karlaLogo;
 
 interface ConversationSearchBarProps {
   conversations: Conversation[];
@@ -213,7 +214,8 @@ export const ConversationSearchBar: React.FC<ConversationSearchBarProps> = ({
                         ) : (
                           <img
                             src={APP_LOGO_SRC}
-                            alt="Chat AI"
+                            alt="Karla"
+                            referrerPolicy="no-referrer"
                             className="w-3.5 h-3.5 rounded object-cover mt-0.5 shrink-0"
                           />
                         )}

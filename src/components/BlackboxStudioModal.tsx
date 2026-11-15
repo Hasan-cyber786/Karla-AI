@@ -262,7 +262,7 @@ export const BlackboxStudioModal: React.FC<BlackboxStudioModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 flex items-center justify-between">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 font-mono">
-            <span>Powered by Chat AI & Gemini 4 Hydrogen</span>
+            <span>Powered by Karla & Gemini Intelligence</span>
           </div>
 
           <div className="flex items-center gap-3">

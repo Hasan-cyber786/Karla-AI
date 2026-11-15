@@ -22,8 +22,38 @@ const ai = new GoogleGenAI({
     headers: {
       'User-Agent': 'aistudio-build',
     },
+    retryOptions: {
+      attempts: 1,
+    },
+    timeout: 30000,
   },
 });
+
+function formatApiError(err: any): string {
+  const raw = err?.message || 'An error occurred while generating the response.';
+  try {
+    const parsed = typeof raw === 'string' && raw.trim().startsWith('{') ? JSON.parse(raw) : null;
+    const inner = parsed?.error?.message || parsed?.message;
+    if (typeof inner === 'string') {
+      try {
+        const nested = inner.trim().startsWith('{') ? JSON.parse(inner) : null;
+        if (nested?.error?.message) return nested.error.message;
+      } catch {
+        // ignore nested parse error
+      }
+      return inner;
+    }
+  } catch {
+    // ignore parse error
+  }
+  if (err?.status === 429 || /RESOURCE_EXHAUSTED|429/i.test(String(raw))) {
+    return 'Rate limit or quota reached for this Gemini model. Please wait a moment or check your API quota in Settings > Secrets.';
+  }
+  if (err?.status === 403 || err?.status === 401 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(String(raw))) {
+    return 'Gemini API authentication failed. Please check your GEMINI_API_KEY configuration in Settings > Secrets.';
+  }
+  return String(raw);
+}
 
 // Helper to sanitize model name to allowed backend Gemini API models
 function getValidModel(requestedModel?: string): string {
@@ -113,10 +143,26 @@ app.post('/api/chat/stream', async (req, res) => {
     const contents = messages.map((m: any) => {
       const parts: any[] = [];
 
-      // Add image / file attachments if present
+      // Add image, PDF, audio, or text file attachments if present
       if (m.attachments && Array.isArray(m.attachments)) {
         for (const att of m.attachments) {
-          if (att.data && att.mimeType) {
+          if (!att.data || !att.mimeType) continue;
+
+          if (att.mimeType === 'text/plain' || att.mimeType.startsWith('text/')) {
+            try {
+              const decoded = Buffer.from(att.data, 'base64').toString('utf-8');
+              parts.push({
+                text: `[Attached file: ${att.name || 'document'}]\n\`\`\`\n${decoded}\n\`\`\``,
+              });
+            } catch {
+              parts.push({
+                inlineData: {
+                  mimeType: att.mimeType,
+                  data: att.data,
+                },
+              });
+            }
+          } else {
             parts.push({
               inlineData: {
                 mimeType: att.mimeType,
@@ -137,48 +183,189 @@ app.post('/api/chat/stream', async (req, res) => {
       };
     });
 
-    const config: any = {
-      temperature: typeof temperature === 'number' ? temperature : 0.7,
-    };
+    // Inspect latest user message for URLs or genuine real-time/current-events intent
+    const lastUserMessage = [...messages].reverse().find((m: any) => m.role === 'user');
+    const latestText = typeof lastUserMessage?.text === 'string' ? lastUserMessage.text : '';
+    const hasUrl = /https?:\/\/[^\s]+/i.test(latestText);
+    const needsLiveLookup =
+      hasUrl ||
+      /\b(today'?s|latest news|breaking news|current price|stock price|weather|forecast|live score|standings|who won|won the|recent news|2025|2026|schedule|exchange rate)\b/i.test(
+        latestText
+      );
+
+    // Optimize latency: use ultra-fast gemini-3.1-flash-lite for standard everyday prompts when Deep Think & URL context aren't required
+    const isStandardFastEligible =
+      !thinking &&
+      !hasUrl &&
+      (model === 'gemini-4-hydrogen' || model === 'gemini-3.1-flash-lite' || !model);
+    const activeModel = isStandardFastEligible ? 'gemini-3.1-flash-lite' : selectedModel;
+
+    const config: any = {};
+
+    // Do not pass deprecated sampling parameters (temperature, topP, topK) to Gemini 4 models
+    if (activeModel !== 'gemini-4-hydrogen') {
+      config.temperature = typeof temperature === 'number' ? temperature : 0.7;
+    }
+
+    const currentDate = new Date().toISOString().split('T')[0];
+    const universalInstruction = [
+      `Current date: ${currentDate}.`,
+      'You are Karla, a fast, deeply knowledgeable, and reliable AI assistant built to answer any question across general knowledge, STEM, math, coding, writing, translation, images, PDFs, audio, and live lookups.',
+      'Be direct, clear, accurate, and concise for quick questions; step-by-step and structured (Markdown/tables/code blocks) for complex ones.',
+    ].join(' ');
 
     const blackboxPersona = getBlackboxPersona(blackboxMode, targetLanguage);
     const intelligenceStyle = getModelIntelligenceStyle(model);
     const userInstruction =
       systemInstruction && typeof systemInstruction === 'string' ? systemInstruction.trim() : '';
 
-    const instructionParts = [intelligenceStyle, blackboxPersona, userInstruction ? `User custom instructions: ${userInstruction}` : ''].filter(Boolean);
-    const finalSystemInstruction = instructionParts.join('\n\n');
+    const instructionParts = [
+      universalInstruction,
+      intelligenceStyle,
+      blackboxPersona,
+      userInstruction ? `User custom instructions: ${userInstruction}` : '',
+    ].filter(Boolean);
+    config.systemInstruction = instructionParts.join('\n\n');
 
-    if (finalSystemInstruction) {
-      config.systemInstruction = finalSystemInstruction;
+    // Google Search Grounding & URL Context
+    const tools: any[] = [];
+    if (webSearch || needsLiveLookup) {
+      tools.push({ googleSearch: {} });
     }
-
-    // Google Search Grounding
-    if (webSearch) {
-      config.tools = [{ googleSearch: {} }];
+    if (hasUrl && activeModel === 'gemini-4-hydrogen') {
+      tools.push({ urlContext: {} });
+    }
+    if (tools.length > 0) {
+      config.tools = tools;
     }
 
     // Deep Thinking / Reasoning Mode
-    if (thinking && selectedModel === 'gemini-4-hydrogen') {
+    if (activeModel === 'gemini-4-hydrogen') {
       config.thinkingConfig = {
-        thinkingLevel: ThinkingLevel.HIGH,
+        thinkingLevel: thinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
       };
     }
 
     let clientDisconnected = false;
-    req.on('close', () => {
-      clientDisconnected = true;
+    const primaryAbortController = new AbortController();
+    let timedOut = false;
+
+    res.on('close', () => {
+      if (!res.writableFinished) {
+        clientDisconnected = true;
+        primaryAbortController.abort();
+      }
     });
 
-    const responseStream = await ai.models.generateContentStream({
-      model: selectedModel,
-      contents,
-      config,
-    });
+    const isFallbackWorthyError = (err: any): boolean => {
+      if (clientDisconnected) return false;
+      if (timedOut || err?.name === 'AbortError') return true;
+      const status = err?.status || err?.code;
+      const msg = String(err?.message || '');
+      return (
+        status === 429 ||
+        status === 503 ||
+        /RESOURCE_EXHAUSTED|429|overloaded|unavailable|aborted|timeout/i.test(msg)
+      );
+    };
 
-    for await (const chunk of responseStream) {
-      if (clientDisconnected || res.writableEnded) break;
+    const buildFallbackConfig = (includeSearch: boolean) => {
+      const fb: any = {
+        temperature: typeof temperature === 'number' ? temperature : 0.7,
+        systemInstruction: config.systemInstruction,
+      };
+      if (includeSearch && (webSearch || needsLiveLookup)) {
+        fb.tools = [{ googleSearch: {} }];
+      }
+      return fb;
+    };
+
+    const openFallbackStream = async () => {
+      try {
+        return await ai.models.generateContentStream({
+          model: 'gemini-3.1-flash-lite',
+          contents,
+          config: buildFallbackConfig(true),
+        });
+      } catch (fbErr: any) {
+        if (webSearch || needsLiveLookup) {
+          console.warn('Fallback with googleSearch failed, retrying without search:', fbErr?.message);
+          return await ai.models.generateContentStream({
+            model: 'gemini-3.1-flash-lite',
+            contents,
+            config: buildFallbackConfig(false),
+          });
+        }
+        throw fbErr;
+      }
+    };
+
+    let responseStream: any;
+    let primaryTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+    if (activeModel !== 'gemini-3.1-flash-lite') {
+      const timeoutMs = thinking ? 12000 : 2500;
+      primaryTimeoutHandle = setTimeout(() => {
+        timedOut = true;
+        primaryAbortController.abort();
+      }, timeoutMs);
+    }
+
+    try {
+      const primaryConfig =
+        activeModel !== 'gemini-3.1-flash-lite'
+          ? { ...config, abortSignal: primaryAbortController.signal }
+          : config;
+
+      responseStream = await ai.models.generateContentStream({
+        model: activeModel,
+        contents,
+        config: primaryConfig,
+      });
+    } catch (primaryError: any) {
+      if (primaryTimeoutHandle) {
+        clearTimeout(primaryTimeoutHandle);
+        primaryTimeoutHandle = null;
+      }
+
+      if (clientDisconnected) {
+        if (!res.writableEnded) {
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }
+        return;
+      }
+
+      // If search/URL tools caused a fast non-timeout error, retry primary without tools first
+      if (!timedOut && config.tools && config.tools.length > 0 && !isFallbackWorthyError(primaryError)) {
+        console.warn('Primary stream with tools failed, retrying without tools:', primaryError?.message);
+        const configWithoutTools = { ...config };
+        delete configWithoutTools.tools;
+        responseStream = await ai.models.generateContentStream({
+          model: activeModel,
+          contents,
+          config: configWithoutTools,
+        });
+      } else if (activeModel !== 'gemini-3.1-flash-lite' && isFallbackWorthyError(primaryError)) {
+        console.warn(
+          `Primary model (${activeModel}) ${timedOut ? 'timed out' : 'hit quota/transient error'}, falling back to gemini-3.1-flash-lite`
+        );
+        responseStream = await openFallbackStream();
+      } else {
+        throw primaryError;
+      }
+    }
+
+    let streamedAnyText = false;
+    const writeChunk = (chunk: any) => {
       const text = chunk.text || '';
+      if (text) {
+        streamedAnyText = true;
+        if (primaryTimeoutHandle) {
+          clearTimeout(primaryTimeoutHandle);
+          primaryTimeoutHandle = null;
+        }
+      }
       const candidate = chunk.candidates?.[0];
       const groundingMetadata = candidate?.groundingMetadata;
 
@@ -189,6 +376,41 @@ app.post('/api/chat/stream', async (req, res) => {
       };
 
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      for await (const chunk of responseStream) {
+        if (clientDisconnected || res.writableEnded) break;
+        writeChunk(chunk);
+      }
+    } catch (streamLoopError: any) {
+      if (primaryTimeoutHandle) {
+        clearTimeout(primaryTimeoutHandle);
+        primaryTimeoutHandle = null;
+      }
+      if (!streamedAnyText && !clientDisconnected && activeModel !== 'gemini-3.1-flash-lite' && isFallbackWorthyError(streamLoopError)) {
+        console.warn('Stream stalled before first chunk, falling back to gemini-3.1-flash-lite');
+        const fbStream = await openFallbackStream();
+        for await (const chunk of fbStream) {
+          if (clientDisconnected || res.writableEnded) break;
+          writeChunk(chunk);
+        }
+      } else {
+        throw streamLoopError;
+      }
+    } finally {
+      if (primaryTimeoutHandle) {
+        clearTimeout(primaryTimeoutHandle);
+        primaryTimeoutHandle = null;
+      }
+    }
+
+    if (!streamedAnyText && !clientDisconnected && !res.writableEnded) {
+      res.write(
+        `data: ${JSON.stringify({
+          error: 'No response text was generated by the model. Please try rephrasing or sending your message again.',
+        })}\n\n`
+      );
     }
 
     if (!res.writableEnded) {
@@ -198,8 +420,7 @@ app.post('/api/chat/stream', async (req, res) => {
   } catch (error: any) {
     console.error('Error during streaming chat:', error);
     if (!res.writableEnded) {
-      const errorMessage = error?.message || 'An error occurred while generating the response.';
-      res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: formatApiError(error) })}\n\n`);
       res.write('data: [DONE]\n\n');
       res.end();
     }

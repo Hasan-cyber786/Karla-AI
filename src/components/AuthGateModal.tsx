@@ -46,7 +46,7 @@ export const AuthGateModal: React.FC = () => {
               ? 'Guest trial limit reached'
               : isUpgradeLogin
               ? 'Sign in to upgrade your plan'
-              : 'Sign in to Chat AI'}
+              : 'Sign in to Karla'}
           </h2>
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-1.5 leading-relaxed">
             {isLimitReached
@@ -63,7 +63,7 @@ export const AuthGateModal: React.FC = () => {
                 <Check className="w-3 h-3" />
               </span>
               <span>
-                <strong>{FREE_DAILY_MESSAGE_LIMIT} messages / day</strong> on Free plan (5x longer trial)
+                <strong>{FREE_DAILY_MESSAGE_LIMIT} messages / day</strong> on Free plan (resets daily)
               </span>
             </div>
             <div className="flex items-center gap-2.5">
