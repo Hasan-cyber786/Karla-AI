@@ -623,7 +623,11 @@ export default function App() {
         }
       }
     } catch (err: any) {
-      if (err.name !== 'AbortError') {
+      if (err.name === 'AbortError') {
+        if (!accumulatedContent.trim()) {
+          accumulatedContent = '*Response stopped.*';
+        }
+      } else {
         console.error('Streaming error:', err);
         accumulatedContent += `\n\n*Request failed: ${err.message || 'Network error'}*`;
       }

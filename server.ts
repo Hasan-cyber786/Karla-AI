@@ -25,7 +25,7 @@ const ai = new GoogleGenAI({
     retryOptions: {
       attempts: 1,
     },
-    timeout: 30000,
+    timeout: 60000,
   },
 });
 
@@ -49,10 +49,25 @@ function formatApiError(err: any): string {
   if (err?.status === 429 || /RESOURCE_EXHAUSTED|429/i.test(String(raw))) {
     return 'Rate limit or quota reached for this Gemini model. Please wait a moment or check your API quota in Settings > Secrets.';
   }
+  if (err?.status === 504 || /DEADLINE_EXCEEDED|504|timeout|aborted/i.test(String(raw))) {
+    return 'The AI model took too long to respond. Please try sending your message again.';
+  }
   if (err?.status === 403 || err?.status === 401 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(String(raw))) {
     return 'Gemini API authentication failed. Please check your GEMINI_API_KEY configuration in Settings > Secrets.';
   }
   return String(raw);
+}
+
+function buildFallbackTitle(rawPrompt: string): string {
+  const cleaned = rawPrompt
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[`*_#>\[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return 'New Conversation';
+  const words = cleaned.split(' ').slice(0, 5);
+  const title = words.join(' ').slice(0, 50).trim();
+  return title ? title.charAt(0).toUpperCase() + title.slice(1) : 'New Conversation';
 }
 
 // Helper to sanitize model name to allowed backend Gemini API models
@@ -117,6 +132,18 @@ app.post('/api/chat/stream', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders();
+
+  let clientDisconnected = false;
+  const clientAbortController = new AbortController();
+  const primaryTimeoutController = new AbortController();
+
+  res.on('close', () => {
+    if (!res.writableFinished) {
+      clientDisconnected = true;
+      clientAbortController.abort();
+      primaryTimeoutController.abort();
+    }
+  });
 
   try {
     const {
@@ -246,34 +273,43 @@ app.post('/api/chat/stream', async (req, res) => {
       };
     }
 
-    let clientDisconnected = false;
-    const primaryAbortController = new AbortController();
     let timedOut = false;
 
-    res.on('close', () => {
-      if (!res.writableFinished) {
-        clientDisconnected = true;
-        primaryAbortController.abort();
-      }
-    });
+    const isAbortError = (err: any): boolean => {
+      return (
+        err?.name === 'AbortError' ||
+        /aborted|AbortError/i.test(String(err?.message || ''))
+      );
+    };
 
     const isFallbackWorthyError = (err: any): boolean => {
       if (clientDisconnected) return false;
-      if (timedOut || err?.name === 'AbortError') return true;
+      if (timedOut || isAbortError(err)) return true;
       const status = err?.status || err?.code;
       const msg = String(err?.message || '');
       return (
         status === 429 ||
         status === 503 ||
-        /RESOURCE_EXHAUSTED|429|overloaded|unavailable|aborted|timeout/i.test(msg)
+        status === 504 ||
+        /RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|429|503|504|overloaded|unavailable|aborted|timeout|deadline/i.test(msg)
       );
     };
 
+    const fallbackModel =
+      activeModel === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
+
     const buildFallbackConfig = (includeSearch: boolean) => {
       const fb: any = {
-        temperature: typeof temperature === 'number' ? temperature : 0.7,
         systemInstruction: config.systemInstruction,
+        abortSignal: clientAbortController.signal,
       };
+      if (fallbackModel === 'gemini-4-hydrogen') {
+        fb.thinkingConfig = {
+          thinkingLevel: ThinkingLevel.LOW,
+        };
+      } else {
+        fb.temperature = typeof temperature === 'number' ? temperature : 0.7;
+      }
       if (includeSearch && (webSearch || needsLiveLookup)) {
         fb.tools = [{ googleSearch: {} }];
       }
@@ -283,15 +319,16 @@ app.post('/api/chat/stream', async (req, res) => {
     const openFallbackStream = async () => {
       try {
         return await ai.models.generateContentStream({
-          model: 'gemini-3.1-flash-lite',
+          model: fallbackModel,
           contents,
           config: buildFallbackConfig(true),
         });
       } catch (fbErr: any) {
+        if (clientDisconnected) throw fbErr;
         if (webSearch || needsLiveLookup) {
-          console.warn('Fallback with googleSearch failed, retrying without search:', fbErr?.message);
+          console.warn(`Fallback (${fallbackModel}) with googleSearch failed, retrying without search:`, fbErr?.message);
           return await ai.models.generateContentStream({
-            model: 'gemini-3.1-flash-lite',
+            model: fallbackModel,
             contents,
             config: buildFallbackConfig(false),
           });
@@ -301,26 +338,21 @@ app.post('/api/chat/stream', async (req, res) => {
     };
 
     let responseStream: any;
-    let primaryTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
-
-    if (activeModel !== 'gemini-3.1-flash-lite') {
-      const timeoutMs = thinking ? 12000 : 2500;
-      primaryTimeoutHandle = setTimeout(() => {
-        timedOut = true;
-        primaryAbortController.abort();
-      }, timeoutMs);
-    }
+    const timeoutMs = thinking
+      ? 15000
+      : activeModel === 'gemini-3.1-flash-lite'
+      ? 9000
+      : 4500;
+    let primaryTimeoutHandle: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      timedOut = true;
+      primaryTimeoutController.abort();
+    }, timeoutMs);
 
     try {
-      const primaryConfig =
-        activeModel !== 'gemini-3.1-flash-lite'
-          ? { ...config, abortSignal: primaryAbortController.signal }
-          : config;
-
       responseStream = await ai.models.generateContentStream({
         model: activeModel,
         contents,
-        config: primaryConfig,
+        config: { ...config, abortSignal: primaryTimeoutController.signal },
       });
     } catch (primaryError: any) {
       if (primaryTimeoutHandle) {
@@ -339,16 +371,16 @@ app.post('/api/chat/stream', async (req, res) => {
       // If search/URL tools caused a fast non-timeout error, retry primary without tools first
       if (!timedOut && config.tools && config.tools.length > 0 && !isFallbackWorthyError(primaryError)) {
         console.warn('Primary stream with tools failed, retrying without tools:', primaryError?.message);
-        const configWithoutTools = { ...config };
+        const configWithoutTools = { ...config, abortSignal: clientAbortController.signal };
         delete configWithoutTools.tools;
         responseStream = await ai.models.generateContentStream({
           model: activeModel,
           contents,
           config: configWithoutTools,
         });
-      } else if (activeModel !== 'gemini-3.1-flash-lite' && isFallbackWorthyError(primaryError)) {
+      } else if (isFallbackWorthyError(primaryError)) {
         console.warn(
-          `Primary model (${activeModel}) ${timedOut ? 'timed out' : 'hit quota/transient error'}, falling back to gemini-3.1-flash-lite`
+          `Primary model (${activeModel}) ${timedOut ? 'timed out' : 'hit deadline/quota/transient error'}, falling back to ${fallbackModel}`
         );
         responseStream = await openFallbackStream();
       } else {
@@ -375,7 +407,9 @@ app.post('/api/chat/stream', async (req, res) => {
         finishReason: candidate?.finishReason || null,
       };
 
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (!res.writableEnded && !clientDisconnected) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
     };
 
     try {
@@ -388,8 +422,15 @@ app.post('/api/chat/stream', async (req, res) => {
         clearTimeout(primaryTimeoutHandle);
         primaryTimeoutHandle = null;
       }
-      if (!streamedAnyText && !clientDisconnected && activeModel !== 'gemini-3.1-flash-lite' && isFallbackWorthyError(streamLoopError)) {
-        console.warn('Stream stalled before first chunk, falling back to gemini-3.1-flash-lite');
+      if (clientDisconnected) {
+        if (!res.writableEnded) {
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }
+        return;
+      }
+      if (!streamedAnyText && isFallbackWorthyError(streamLoopError)) {
+        console.warn(`Stream stalled/timed out on ${activeModel}, falling back to ${fallbackModel}`);
         const fbStream = await openFallbackStream();
         for await (const chunk of fbStream) {
           if (clientDisconnected || res.writableEnded) break;
@@ -418,6 +459,12 @@ app.post('/api/chat/stream', async (req, res) => {
       res.end();
     }
   } catch (error: any) {
+    if (clientDisconnected || res.writableEnded || res.closed) {
+      if (!res.writableEnded) {
+        res.end();
+      }
+      return;
+    }
     console.error('Error during streaming chat:', error);
     if (!res.writableEnded) {
       res.write(`data: ${JSON.stringify({ error: formatApiError(error) })}\n\n`);
@@ -426,6 +473,39 @@ app.post('/api/chat/stream', async (req, res) => {
     }
   }
 });
+
+async function generateTitleWithFallback(promptText: string): Promise<string | null> {
+  const attempts: Array<{ model: string; config?: any }> = [
+    { model: 'gemini-3.1-flash-lite' },
+    {
+      model: 'gemini-4-hydrogen',
+      config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+    },
+  ];
+
+  for (const attempt of attempts) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await ai.models.generateContent({
+        model: attempt.model,
+        contents: promptText,
+        config: {
+          ...(attempt.config || {}),
+          abortSignal: controller.signal,
+        },
+      });
+      clearTimeout(timer);
+      const text = response.text?.trim().replace(/^["']|["']$/g, '').replace(/[.#*]/g, '');
+      if (text) return text;
+    } catch (err: any) {
+      clearTimeout(timer);
+      console.warn(`Title generation attempt with ${attempt.model} failed:`, err?.message || err);
+    }
+  }
+
+  return null;
+}
 
 // 2. Generate Conversation Title & Summarization Endpoint
 app.post('/api/chat/title', async (req, res) => {
@@ -445,15 +525,14 @@ app.post('/api/chat/title', async (req, res) => {
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite',
-      contents: `Create a concise, punchy 3-5 word title for a conversation that starts with or contains: "${contentToAnalyze.slice(0, 400)}". Do not include quotation marks, formatting, or prefixes. Just the title text.`,
-    });
+    const generated = await generateTitleWithFallback(
+      `Create a concise, punchy 3-5 word title for a conversation that starts with or contains: "${contentToAnalyze.slice(0, 400)}". Do not include quotation marks, formatting, or prefixes. Just the title text.`
+    );
 
-    const title = response.text ? response.text.trim().replace(/^["']|["']$/g, '').replace(/[.#*]/g, '') : 'New Chat';
+    const title = generated || buildFallbackTitle(contentToAnalyze);
     res.json({ title: title.slice(0, 50) });
   } catch (err: any) {
-    console.error('Failed to generate title:', err);
+    console.warn('Title endpoint fallback used:', err?.message || err);
     res.json({ title: 'New Conversation' });
   }
 });
@@ -482,22 +561,19 @@ Rules:
 Conversation Transcript:
 ${transcript}`;
 
-    // Lightweight LLM call using gemini-3.1-flash-lite
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite',
-      contents: prompt,
-    });
-
-    const rawTitle = response.text ? response.text.trim().replace(/^["']|["']$/g, '').replace(/[.#*]/g, '') : '';
-    const cleanTitle = rawTitle.split('\n')[0].trim().slice(0, 50) || currentTitle || 'New Conversation';
+    const rawTitle = (await generateTitleWithFallback(prompt)) || '';
+    const firstUserMsg = messages.find((m: any) => m.role === 'user')?.content || '';
+    const cleanTitle =
+      rawTitle.split('\n')[0].trim().slice(0, 50) ||
+      (firstUserMsg ? buildFallbackTitle(firstUserMsg) : currentTitle || 'New Conversation');
 
     res.json({
       title: cleanTitle,
       success: true,
     });
   } catch (err: any) {
-    console.error('Failed to summarize conversation title:', err);
-    res.status(500).json({ error: err?.message || 'Failed to summarize title' });
+    console.warn('Failed to summarize conversation title:', err?.message || err);
+    res.status(500).json({ error: formatApiError(err) });
   }
 });
 
