@@ -65,7 +65,7 @@ export interface AppSettings {
 export interface PromptTemplate {
   id: string;
   title: string;
-  category: 'Coding' | 'Writing' | 'Reasoning' | 'Productivity' | 'Learning';
+  category: 'AI & Agents' | 'Coding' | 'Writing' | 'Reasoning' | 'Productivity' | 'Learning';
   description: string;
   prompt: string;
   iconName: string;

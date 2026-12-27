@@ -140,14 +140,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-xl object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs shrink-0"
             />
-            <div>
-              <div className="font-bold text-sm text-zinc-900 dark:text-zinc-100 tracking-tight flex items-center gap-1.5">
-                <span>Karla</span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 uppercase">
-                  {activePlan === 'guest' ? 'TRIAL' : activePlan}
-                </span>
-              </div>
-              <div className="text-[10px] text-zinc-500 dark:text-zinc-400">Advanced AI Platform</div>
+            <div className="font-bold text-sm text-zinc-900 dark:text-zinc-100 tracking-tight flex items-center gap-1.5">
+              <span>Karla AI</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 uppercase">
+                {activePlan === 'guest' ? 'TRIAL' : activePlan}
+              </span>
             </div>
           </div>
 

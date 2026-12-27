@@ -1,5 +1,29 @@
 import React, { useState } from 'react';
-import { X, Search, Sparkles, Code2, Layers, Brain, FileText, Bug, ArrowRight } from 'lucide-react';
+import {
+  X,
+  Search,
+  Sparkles,
+  Code2,
+  Layers,
+  Brain,
+  FileText,
+  Bug,
+  ArrowRight,
+  Bot,
+  Database,
+  Wand2,
+  Plug,
+  ShieldCheck,
+  GitBranch,
+  Gauge,
+  Scale,
+  Compass,
+  Workflow,
+  CheckSquare,
+  Rocket,
+  PenTool,
+  GraduationCap,
+} from 'lucide-react';
 import { PromptTemplate } from '../types/chat';
 import { PROMPT_TEMPLATES } from '../lib/storage';
 
@@ -19,7 +43,7 @@ export const PromptTemplatesModal: React.FC<PromptTemplatesModalProps> = ({
 
   if (!isOpen) return null;
 
-  const categories = ['All', 'Coding', 'Writing', 'Reasoning', 'Productivity', 'Learning'];
+  const categories = ['All', 'AI & Agents', 'Coding', 'Reasoning', 'Productivity', 'Writing', 'Learning'];
 
   const filtered = PROMPT_TEMPLATES.filter((tpl) => {
     const matchesCategory = activeCategory === 'All' || tpl.category === activeCategory;
@@ -42,6 +66,34 @@ export const PromptTemplatesModal: React.FC<PromptTemplatesModalProps> = ({
         return <FileText className="w-5 h-5 text-amber-600 dark:text-amber-400" />;
       case 'Bug':
         return <Bug className="w-5 h-5 text-rose-600 dark:text-rose-400" />;
+      case 'Bot':
+        return <Bot className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />;
+      case 'Database':
+        return <Database className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />;
+      case 'Wand2':
+        return <Wand2 className="w-5 h-5 text-violet-600 dark:text-violet-400" />;
+      case 'Plug':
+        return <Plug className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />;
+      case 'ShieldCheck':
+        return <ShieldCheck className="w-5 h-5 text-teal-600 dark:text-teal-400" />;
+      case 'GitBranch':
+        return <GitBranch className="w-5 h-5 text-sky-600 dark:text-sky-400" />;
+      case 'Gauge':
+        return <Gauge className="w-5 h-5 text-orange-600 dark:text-orange-400" />;
+      case 'Scale':
+        return <Scale className="w-5 h-5 text-blue-600 dark:text-blue-400" />;
+      case 'Compass':
+        return <Compass className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />;
+      case 'Workflow':
+        return <Workflow className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />;
+      case 'CheckSquare':
+        return <CheckSquare className="w-5 h-5 text-zinc-700 dark:text-zinc-300" />;
+      case 'Rocket':
+        return <Rocket className="w-5 h-5 text-amber-600 dark:text-amber-400" />;
+      case 'PenTool':
+        return <PenTool className="w-5 h-5 text-rose-600 dark:text-rose-400" />;
+      case 'GraduationCap':
+        return <GraduationCap className="w-5 h-5 text-sky-600 dark:text-sky-400" />;
       default:
         return <Sparkles className="w-5 h-5 text-zinc-800 dark:text-zinc-200" />;
     }
@@ -58,7 +110,9 @@ export const PromptTemplatesModal: React.FC<PromptTemplatesModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-semibold text-zinc-900 dark:text-white">Prompt Template Library</h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Production-tested prompts designed for high-caliber outputs</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                {PROMPT_TEMPLATES.length} modern prompts built for AI agents, engineering, strategy & daily work
+              </p>
             </div>
           </div>
           <button
@@ -75,7 +129,7 @@ export const PromptTemplatesModal: React.FC<PromptTemplatesModalProps> = ({
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
             <input
               type="text"
-              placeholder="Search templates for coding, reasoning, analysis..."
+              placeholder="Search AI agents, RAG, coding, automation, strategy..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-500 focus:ring-1 focus:ring-zinc-900 dark:focus:ring-zinc-500 transition-all shadow-xs"
