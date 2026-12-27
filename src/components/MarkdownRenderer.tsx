@@ -1,11 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { marked } from 'marked';
-import { Copy, Check, Code, ExternalLink, Terminal } from 'lucide-react';
+import { Copy, Check, Terminal } from 'lucide-react';
 
 interface MarkdownRendererProps {
   content: string;
   isStreaming?: boolean;
-  onOpenArtifact?: (code: string, language: string, title?: string) => void;
 }
 
 interface ParsedCodeBlock {
@@ -17,7 +16,6 @@ interface ParsedCodeBlock {
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
   isStreaming = false,
-  onOpenArtifact,
 }) => {
   // Extract and replace code blocks with markers so we can render interactive React code block cards
   const { renderedHtml, codeBlocks } = useMemo(() => {
@@ -94,7 +92,6 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               key={`code-${part.id}-${i}`}
               code={part.blockData.code}
               language={part.blockData.language}
-              onOpenArtifact={onOpenArtifact}
             />
           );
         }
@@ -113,10 +110,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 interface CodeBlockCardProps {
   code: string;
   language: string;
-  onOpenArtifact?: (code: string, language: string, title?: string) => void;
 }
 
-const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArtifact }) => {
+const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -124,10 +120,6 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArt
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-
-  const isPreviewable = ['html', 'svg', 'javascript', 'js', 'jsx', 'typescript', 'ts', 'tsx', 'css'].includes(
-    language.toLowerCase()
-  );
 
   return (
     <div className="my-4 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-sm">
@@ -140,17 +132,6 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({ code, language, onOpenArt
         </div>
 
         <div className="flex items-center gap-2">
-          {isPreviewable && onOpenArtifact && (
-            <button
-              onClick={() => onOpenArtifact(code, language, `${language.toUpperCase()} Artifact`)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs transition-colors cursor-pointer"
-              title="Open in interactive side-by-side Canvas / Artifacts preview"
-            >
-              <Code className="w-3 h-3" />
-              <span>Open in Canvas</span>
-            </button>
-          )}
-
           <button
             onClick={handleCopy}
             className="flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer text-xs"

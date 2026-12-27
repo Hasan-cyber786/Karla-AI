@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   PanelLeft,
-  Code2,
   Zap,
   Sparkles,
   Crown,
@@ -9,6 +8,7 @@ import {
   LogIn,
   Sun,
   Moon,
+  Plug,
 } from 'lucide-react';
 import { MODEL_INTELLIGENCE_OPTIONS, getModelById } from '../lib/models';
 import { useAuthPlan } from '../contexts/AuthPlanContext';
@@ -18,22 +18,20 @@ interface ChatHeaderProps {
   isSidebarOpen: boolean;
   selectedModel: string;
   onSelectModel: (model: string) => void;
-  isCanvasOpen: boolean;
-  onToggleCanvas: () => void;
   onToggleSidebar: () => void;
-  hasActiveArtifact: boolean;
   onOpenStudio?: () => void;
+  onOpenPlugins?: () => void;
+  enabledPluginCount?: number;
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
   isSidebarOpen,
   selectedModel,
   onSelectModel,
-  isCanvasOpen,
-  onToggleCanvas,
   onToggleSidebar,
-  hasActiveArtifact,
   onOpenStudio,
+  onOpenPlugins,
+  enabledPluginCount = 0,
 }) => {
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const { user, activePlan, canUseModel, openAuthModal, openUpgradeModal } = useAuthPlan();
@@ -192,28 +190,25 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           </button>
         )}
 
-        {/* Canvas / Artifacts Workspace Toggle */}
-        <button
-          onClick={onToggleCanvas}
-          className={`relative flex items-center gap-1.5 ${
-            isSidebarOpen ? 'p-2' : 'px-3 py-1.5'
-          } rounded-xl text-xs font-medium transition-all cursor-pointer ${
-            isCanvasOpen
-              ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 border border-zinc-900 dark:border-white shadow-sm'
-              : 'text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs'
-          }`}
-          title="Canvas — Toggle interactive Canvas Workspace"
-        >
-          <Code2 className={isSidebarOpen ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
-          {!isSidebarOpen && <span className="hidden lg:inline">Canvas</span>}
-          {hasActiveArtifact && !isCanvasOpen && (
-            <span
-              className={`w-2 h-2 rounded-full bg-amber-500 ${
-                isSidebarOpen ? 'absolute top-1 right-1' : ''
-              }`}
-            />
-          )}
-        </button>
+        {/* Plugins & Connectors Button */}
+        {onOpenPlugins && (
+          <button
+            type="button"
+            onClick={onOpenPlugins}
+            className={`relative flex items-center gap-1.5 ${
+              isSidebarOpen ? 'p-2' : 'px-3 py-1.5'
+            } rounded-xl text-xs font-semibold bg-white/80 dark:bg-zinc-900/80 hover:bg-white dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white border border-zinc-200/90 dark:border-zinc-800 shadow-2xs transition-all cursor-pointer whitespace-nowrap shrink-0`}
+            title={`Plugins & Connectors (${enabledPluginCount} enabled)`}
+            aria-label={`Plugins & Connectors (${enabledPluginCount} enabled)`}
+          >
+            <Plug className={`${isSidebarOpen ? 'w-4 h-4' : 'w-3.5 h-3.5'} text-zinc-700 dark:text-zinc-300`} />
+            {!isSidebarOpen && (
+              <span className="hidden lg:inline">
+                Plugins{enabledPluginCount > 0 ? ` · ${enabledPluginCount}` : ''}
+              </span>
+            )}
+          </button>
+        )}
       </div>
     </header>
   );

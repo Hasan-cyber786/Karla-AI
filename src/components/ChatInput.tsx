@@ -15,13 +15,23 @@ import {
   Check,
   Lock,
   Crown,
+  Plug,
+  ChevronRight,
 } from 'lucide-react';
 import { Attachment, BlackboxDevMode } from '../types/chat';
+import type { PluginDefinition, PluginStateMap } from '../types/plugins';
+import { PluginIcon } from './PluginIcon';
 import { BLACKBOX_MODES } from './BlackboxDevToolbar';
 import { useAuthPlan } from '../contexts/AuthPlanContext';
 
 interface ChatInputProps {
-  onSendMessage: (text: string, attachments?: Attachment[], mode?: BlackboxDevMode, lang?: string) => void;
+  onSendMessage: (
+    text: string,
+    attachments?: Attachment[],
+    mode?: BlackboxDevMode,
+    lang?: string,
+    mentionedPluginIds?: string[]
+  ) => void;
   isStreaming: boolean;
   onStopStreaming: () => void;
   webSearch: boolean;
@@ -33,6 +43,10 @@ interface ChatInputProps {
   targetLanguage: string;
   onSelectLanguage: (lang: string) => void;
   onOpenStudio?: () => void;
+  plugins?: PluginDefinition[];
+  pluginState?: PluginStateMap;
+  onTogglePlugin?: (pluginId: string, enabled: boolean) => void;
+  onOpenPlugins?: () => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -46,6 +60,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   blackboxMode,
   onSelectBlackboxMode,
   targetLanguage,
+  plugins = [],
+  pluginState = {},
+  onTogglePlugin,
+  onOpenPlugins,
 }) => {
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -55,6 +73,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [mentionedPluginIds, setMentionedPluginIds] = useState<string[]>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+
+  const mentionSuggestions =
+    mentionQuery === null
+      ? []
+      : plugins.filter(
+          (p) =>
+            p.shortHandle.toLowerCase().includes(mentionQuery.toLowerCase()) ||
+            p.name.toLowerCase().includes(mentionQuery.toLowerCase())
+        ).slice(0, 6);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -108,7 +138,54 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     };
   }, []);
 
+  const selectMentionPlugin = (plugin: PluginDefinition) => {
+    setMentionedPluginIds((prev) => (prev.includes(plugin.id) ? prev : [...prev, plugin.id]));
+    setText((prev) => prev.replace(/(?:^|\s)@([a-zA-Z0-9_-]*)$/, (match) => {
+      const leading = match.startsWith(' ') ? ' ' : '';
+      return leading;
+    }));
+    setMentionQuery(null);
+    setMentionIndex(0);
+    if (onTogglePlugin && !pluginState[plugin.id]?.enabled) {
+      onTogglePlugin(plugin.id, true);
+    }
+    textareaRef.current?.focus();
+  };
+
+  const handleTextChange = (val: string) => {
+    setText(val);
+    const match = val.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
+    if (match) {
+      setMentionQuery(match[1]);
+      setMentionIndex(0);
+    } else {
+      setMentionQuery(null);
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionQuery !== null && mentionSuggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev + 1) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        selectMentionPlugin(mentionSuggestions[mentionIndex]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setMentionQuery(null);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
@@ -133,9 +210,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       return;
     }
 
-    onSendMessage(text.trim(), attachments, blackboxMode, targetLanguage);
+    onSendMessage(text.trim(), attachments, blackboxMode, targetLanguage, mentionedPluginIds);
     setText('');
     setAttachments([]);
+    setMentionedPluginIds([]);
+    setMentionQuery(null);
 
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -472,13 +551,50 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             </div>
           )}
 
+          {/* @Mention Plugin Autocomplete Popup */}
+          {mentionQuery !== null && mentionSuggestions.length > 0 && (
+            <div className="absolute left-3 right-3 sm:right-auto sm:w-80 bottom-full mb-2 rounded-xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-1.5 z-50">
+              <div className="px-2.5 py-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                Mention a plugin
+              </div>
+              {mentionSuggestions.map((plugin, idx) => (
+                <button
+                  key={plugin.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    selectMentionPlugin(plugin);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                    idx === mentionIndex
+                      ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white'
+                      : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <PluginIcon name={plugin.iconName} className="w-3.5 h-3.5 shrink-0 text-zinc-600 dark:text-zinc-300" />
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{plugin.name}</div>
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">
+                        @{plugin.shortHandle}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-zinc-400 shrink-0">
+                    {pluginState[plugin.id]?.enabled ? 'On' : 'Enable'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Text Input Area */}
           <textarea
             ref={textareaRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => handleTextChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask anything"
+            placeholder="Ask anything or type @ for plugins"
             rows={1}
             className="w-full px-5 pt-4 pb-2.5 text-[14.5px] text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 bg-transparent resize-none focus:outline-none max-h-48 leading-relaxed font-sans tracking-[0.005em]"
           />
@@ -612,6 +728,31 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       </div>
                       {thinking && <Check className="w-3.5 h-3.5 text-purple-700 dark:text-purple-300" />}
                     </button>
+
+                    {onOpenPlugins && (
+                      <>
+                        <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPlusMenuOpen(false);
+                            onOpenPlugins();
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className="p-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
+                              <Plug className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-200 shrink-0" />
+                            </span>
+                            <span>Plugins & Connectors</span>
+                          </div>
+                          <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-zinc-500">
+                            <span>{plugins.filter((p) => pluginState[p.id]?.enabled).length}</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </div>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -656,6 +797,25 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   <X className="w-3 h-3 opacity-75" />
                 </button>
               )}
+
+              {/* Explicitly @mentioned plugin chips */}
+              {mentionedPluginIds.map((pid) => {
+                const plugin = plugins.find((p) => p.id === pid);
+                if (!plugin) return null;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => setMentionedPluginIds((prev) => prev.filter((id) => id !== pid))}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 transition-opacity hover:opacity-90 cursor-pointer"
+                    title={`Remove @${plugin.shortHandle}`}
+                  >
+                    <PluginIcon name={plugin.iconName} className="w-3 h-3" />
+                    <span className="font-mono">@{plugin.shortHandle}</span>
+                    <X className="w-3 h-3 opacity-80" />
+                  </button>
+                );
+              })}
             </div>
 
             {/* Right Action: Send / Stop button */}

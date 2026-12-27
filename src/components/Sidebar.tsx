@@ -15,6 +15,7 @@ import {
   Crown,
   LogIn,
   LogOut,
+  Plug,
 } from 'lucide-react';
 import { Conversation } from '../types/chat';
 import { useAuthPlan } from '../contexts/AuthPlanContext';
@@ -32,6 +33,8 @@ interface SidebarProps {
   onRenameConversation: (id: string, newTitle: string) => void;
   onTogglePinConversation: (id: string) => void;
   onOpenTemplates: () => void;
+  onOpenPlugins?: () => void;
+  enabledPluginCount?: number;
   onOpenSettings: () => void;
   onAutoSummarizeTitle?: (id: string) => Promise<string | null>;
   summarizingTitleId?: string | null;
@@ -48,6 +51,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRenameConversation,
   onTogglePinConversation,
   onOpenTemplates,
+  onOpenPlugins,
+  enabledPluginCount = 0,
   onOpenSettings,
   onAutoSummarizeTitle,
   summarizingTitleId,
@@ -177,6 +182,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <ChevronRight className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500" />
           </button>
+
+          {onOpenPlugins && (
+            <button
+              type="button"
+              onClick={onOpenPlugins}
+              className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 text-xs font-medium transition-all cursor-pointer shadow-2xs"
+            >
+              <div className="flex items-center gap-2">
+                <Plug className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" />
+                <span>Plugins</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                  {enabledPluginCount}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500" />
+              </div>
+            </button>
+          )}
         </div>
 
         {/* Conversations History List */}

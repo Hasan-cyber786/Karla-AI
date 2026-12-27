@@ -31,7 +31,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
       'Google account sign-in & cloud history sync',
       '25 messages per day (resets daily)',
       'Gemini 4 Hydrogen, Gemini 4 Carbon, GPT 6 Astro & Flash Lite',
-      'Voice dictation, TTS read-aloud & Canvas preview',
+      'Voice dictation & TTS read-aloud',
     ],
   },
   {
@@ -47,7 +47,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
       'Unlimited daily messages with priority routing',
       'Unlock Claude Fable 5.2 & Claude Opus 5.5',
       'Deep Think extended reasoning & Live Web Search',
-      'Full Developer Studio & unlimited code artifacts',
+      'Full Developer Studio & priority coding tools',
     ],
   },
   {

@@ -3,6 +3,12 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import {
+  buildPluginFunctionDeclarations,
+  executePluginTool,
+  DEFAULT_PLUGIN_TEST_ARGS,
+  type CustomPluginPayload,
+} from './server/plugins.ts';
 
 dotenv.config();
 
@@ -155,6 +161,12 @@ app.post('/api/chat/stream', async (req, res) => {
       temperature = 0.7,
       blackboxMode = 'general',
       targetLanguage,
+      enabledPlugins = [],
+      customPlugins = [],
+      forcedPlugins = [],
+      pluginPermissions = {},
+      approvedTools = [],
+      deniedTools = [],
     } = req.body;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -243,6 +255,44 @@ app.post('/api/chat/stream', async (req, res) => {
 
     const blackboxPersona = getBlackboxPersona(blackboxMode, targetLanguage);
     const intelligenceStyle = getModelIntelligenceStyle(model);
+    const safeEnabledPlugins: string[] = Array.isArray(enabledPlugins)
+      ? enabledPlugins.filter((id): id is string => typeof id === 'string')
+      : [];
+    const safeCustomPlugins: CustomPluginPayload[] = Array.isArray(customPlugins)
+      ? customPlugins.filter(
+          (cp): cp is CustomPluginPayload =>
+            Boolean(cp && typeof cp.id === 'string' && typeof cp.name === 'string')
+        )
+      : [];
+    const safeForcedPlugins: string[] = Array.isArray(forcedPlugins)
+      ? forcedPlugins.filter((id): id is string => typeof id === 'string')
+      : [];
+    const effectiveEnabledPlugins = Array.from(
+      new Set([...safeEnabledPlugins, ...safeForcedPlugins])
+    );
+
+    const activeSkillInstructions = safeCustomPlugins
+      .filter(
+        (cp) =>
+          cp.connectorType === 'skill' &&
+          effectiveEnabledPlugins.includes(cp.id) &&
+          typeof cp.skillInstruction === 'string' &&
+          cp.skillInstruction.trim().length > 0
+      )
+      .map((cp) => `Active Plugin Skill (${cp.name}): ${cp.skillInstruction!.trim().slice(0, 1500)}`);
+
+    const forcedPluginNames = safeForcedPlugins
+      .map((id) => {
+        const custom = safeCustomPlugins.find((c) => c.id === id);
+        return custom ? custom.name : id;
+      })
+      .filter(Boolean);
+
+    const { declarations, toolToMeta } = buildPluginFunctionDeclarations(
+      effectiveEnabledPlugins,
+      safeCustomPlugins
+    );
+
     const userInstruction =
       systemInstruction && typeof systemInstruction === 'string' ? systemInstruction.trim() : '';
 
@@ -250,13 +300,280 @@ app.post('/api/chat/stream', async (req, res) => {
       universalInstruction,
       intelligenceStyle,
       blackboxPersona,
+      ...activeSkillInstructions,
+      forcedPluginNames.length > 0
+        ? `The user explicitly tagged these plugins for this message: ${forcedPluginNames.join(', ')}. Prioritize calling the matching plugin tool(s) to answer accurately.`
+        : '',
+      declarations.length > 0
+        ? 'You have access to live plugin tools. Call them whenever accurate live data, calculations, URL reading, repository stats, Wikipedia facts, academic papers, dictionary entries, or JSON analysis are needed. For casual greetings or questions that do not need external data, answer directly without calling tools.'
+        : '',
       userInstruction ? `User custom instructions: ${userInstruction}` : '',
     ].filter(Boolean);
     config.systemInstruction = instructionParts.join('\n\n');
 
+    const wantsSearchPlugin =
+      webSearch ||
+      (effectiveEnabledPlugins.includes('web-search') &&
+        needsLiveLookup &&
+        safeForcedPlugins.length === 0);
+
+    // Run tool-calling loop when function-calling plugins are enabled (and not overridden by direct web search)
+    const shouldUseFunctionCalling =
+      declarations.length > 0 && (!webSearch || safeForcedPlugins.length > 0);
+
+    if (shouldUseFunctionCalling) {
+      const approvedSet = new Set<string>(
+        Array.isArray(approvedTools) ? approvedTools.map(String) : []
+      );
+      const deniedSet = new Set<string>(
+        Array.isArray(deniedTools) ? deniedTools.map(String) : []
+      );
+      const permissionsObj: Record<string, string> =
+        pluginPermissions && typeof pluginPermissions === 'object' ? pluginPermissions : {};
+
+      const workingContents: any[] = [...contents];
+      const maxRounds = 3;
+      let finalAnswerStreamed = false;
+      const toolConfig: any = {
+        systemInstruction: config.systemInstruction,
+        tools: [{ functionDeclarations: declarations }],
+        abortSignal: clientAbortController.signal,
+      };
+      if (activeModel !== 'gemini-4-hydrogen') {
+        toolConfig.temperature = typeof temperature === 'number' ? temperature : 0.7;
+      } else {
+        toolConfig.thinkingConfig = {
+          thinkingLevel: thinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
+        };
+      }
+
+      for (let round = 0; round < maxRounds; round++) {
+        if (clientDisconnected || res.writableEnded) break;
+
+        let stepResponse: any;
+        try {
+          stepResponse = await ai.models.generateContent({
+            model: activeModel,
+            contents: workingContents,
+            config: toolConfig,
+          });
+        } catch (toolModelErr: any) {
+          if (clientDisconnected) break;
+          const fbModel = activeModel === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
+          const fbConfig: any = {
+            systemInstruction: config.systemInstruction,
+            tools: [{ functionDeclarations: declarations }],
+            abortSignal: clientAbortController.signal,
+          };
+          if (fbModel === 'gemini-4-hydrogen') {
+            fbConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          } else {
+            fbConfig.temperature = typeof temperature === 'number' ? temperature : 0.7;
+          }
+          stepResponse = await ai.models.generateContent({
+            model: fbModel,
+            contents: workingContents,
+            config: fbConfig,
+          });
+        }
+
+        const pendingCalls: any[] =
+          stepResponse?.functionCalls ||
+          (stepResponse?.candidates?.[0]?.content?.parts || [])
+            .filter((p: any) => p.functionCall)
+            .map((p: any) => p.functionCall);
+
+        if (!pendingCalls || pendingCalls.length === 0) {
+          const text = stepResponse?.text || '';
+          if (text && !clientDisconnected && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({
+                text,
+                groundingMetadata: stepResponse?.candidates?.[0]?.groundingMetadata || null,
+                finishReason: stepResponse?.candidates?.[0]?.finishReason || 'STOP',
+              })}\n\n`
+            );
+            finalAnswerStreamed = true;
+          }
+          break;
+        }
+
+        // Check Claude-style Ask-before-running permission gate
+        const awaitingApproval = pendingCalls.filter((call) => {
+          const meta = toolToMeta.get(call.name);
+          const pluginId = meta?.pluginId || call.name;
+          const mode = permissionsObj[pluginId] || 'auto';
+          return (
+            mode === 'ask' &&
+            !approvedSet.has(pluginId) &&
+            !approvedSet.has(call.name) &&
+            !deniedSet.has(pluginId) &&
+            !deniedSet.has(call.name)
+          );
+        });
+
+        if (awaitingApproval.length > 0) {
+          for (const call of awaitingApproval) {
+            const meta = toolToMeta.get(call.name);
+            const trace = {
+              id: `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              pluginId: meta?.pluginId || call.name,
+              pluginName: meta?.pluginName || call.name,
+              toolName: call.name,
+              args: (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>,
+              status: 'awaiting_approval',
+              timestamp: Date.now(),
+            };
+            if (!clientDisconnected && !res.writableEnded) {
+              res.write(`data: ${JSON.stringify({ pluginCall: trace, approvalRequest: true })}\n\n`);
+            }
+          }
+          if (!res.writableEnded) {
+            res.write('data: [DONE]\n\n');
+            res.end();
+          }
+          return;
+        }
+
+        // Append model turn containing functionCall parts
+        const modelContent = stepResponse?.candidates?.[0]?.content;
+        if (modelContent) {
+          workingContents.push(modelContent);
+        }
+
+        const responseParts: any[] = [];
+        for (const call of pendingCalls) {
+          const meta = toolToMeta.get(call.name);
+          const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          const args = (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>;
+          const pluginId = meta?.pluginId || call.name;
+          const pluginName = meta?.pluginName || call.name;
+
+          if (deniedSet.has(pluginId) || deniedSet.has(call.name)) {
+            if (!clientDisconnected && !res.writableEnded) {
+              res.write(
+                `data: ${JSON.stringify({
+                  pluginCall: {
+                    id: callId,
+                    pluginId,
+                    pluginName,
+                    toolName: call.name,
+                    args,
+                    status: 'denied',
+                    resultSummary: 'Blocked by user permission',
+                    timestamp: Date.now(),
+                  },
+                })}\n\n`
+              );
+            }
+            responseParts.push({
+              functionResponse: {
+                name: call.name,
+                response: { error: 'The user declined to run this plugin tool. Answer using general knowledge if possible.' },
+              },
+            });
+            continue;
+          }
+
+          if (!clientDisconnected && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({
+                pluginCall: {
+                  id: callId,
+                  pluginId,
+                  pluginName,
+                  toolName: call.name,
+                  args,
+                  status: 'running',
+                  timestamp: Date.now(),
+                },
+              })}\n\n`
+            );
+          }
+
+          const result = await executePluginTool(call.name, args, meta?.customPlugin);
+
+          if (!clientDisconnected && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({
+                pluginCall: {
+                  id: callId,
+                  pluginId: result.pluginId,
+                  pluginName: result.pluginName,
+                  toolName: result.toolName,
+                  args,
+                  status: result.ok ? 'completed' : 'error',
+                  resultSummary: result.summary,
+                  resultData: result.data,
+                  durationMs: result.durationMs,
+                  sourceUrl: result.sourceUrl,
+                  error: result.error,
+                  timestamp: Date.now(),
+                },
+              })}\n\n`
+            );
+          }
+
+          responseParts.push({
+            functionResponse: {
+              name: call.name,
+              response: result.ok ? (result.data as Record<string, unknown>) || { result: result.summary } : { error: result.error || result.summary },
+            },
+          });
+        }
+
+        workingContents.push({
+          role: 'user',
+          parts: responseParts,
+        });
+      }
+
+      if (!finalAnswerStreamed && !clientDisconnected && !res.writableEnded) {
+        const finalStream = await ai.models.generateContentStream({
+          model: activeModel,
+          contents: workingContents,
+          config: {
+            systemInstruction: config.systemInstruction,
+            ...(activeModel !== 'gemini-4-hydrogen'
+              ? { temperature: typeof temperature === 'number' ? temperature : 0.7 }
+              : { thinkingConfig: { thinkingLevel: thinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW } }),
+            abortSignal: clientAbortController.signal,
+          },
+        });
+        for await (const chunk of finalStream) {
+          if (clientDisconnected || res.writableEnded) break;
+          const text = chunk.text || '';
+          if (text) {
+            res.write(
+              `data: ${JSON.stringify({
+                text,
+                groundingMetadata: chunk.candidates?.[0]?.groundingMetadata || null,
+                finishReason: chunk.candidates?.[0]?.finishReason || null,
+              })}\n\n`
+            );
+            finalAnswerStreamed = true;
+          }
+        }
+      }
+
+      if (!finalAnswerStreamed && !clientDisconnected && !res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            error: 'No response text was generated after running plugins. Please try again.',
+          })}\n\n`
+        );
+      }
+
+      if (!res.writableEnded) {
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }
+      return;
+    }
+
     // Google Search Grounding & URL Context
     const tools: any[] = [];
-    if (webSearch || needsLiveLookup) {
+    if (wantsSearchPlugin || needsLiveLookup) {
       tools.push({ googleSearch: {} });
     }
     if (hasUrl && activeModel === 'gemini-4-hydrogen') {
@@ -662,6 +979,68 @@ app.post('/api/tts', async (req, res) => {
   } catch (err: any) {
     console.error('TTS Generation error:', err);
     res.status(500).json({ error: err?.message || 'Text to speech failed' });
+  }
+});
+
+// 5. Plugin Live Test Endpoint (built-in or SSRF-safe custom HTTP connector)
+app.post('/api/plugins/test', async (req, res) => {
+  try {
+    const { pluginId, toolName, args, customPlugin } = req.body || {};
+
+    if (customPlugin && customPlugin.connectorType === 'http_action') {
+      const testQuery =
+        args && typeof args.query === 'string' ? args.query : 'ping';
+      const result = await executePluginTool(
+        customPlugin.toolName || `custom_${customPlugin.shortHandle || 'action'}`,
+        { query: testQuery },
+        customPlugin
+      );
+      res.json(result);
+      return;
+    }
+
+    const resolvedTool =
+      toolName ||
+      (pluginId === 'wikipedia'
+        ? 'wikipedia_lookup'
+        : pluginId === 'arxiv-scholar'
+        ? 'arxiv_search'
+        : pluginId === 'calculator'
+        ? 'calculate_expression'
+        : pluginId === 'weather-pulse'
+        ? 'weather_forecast'
+        : pluginId === 'currency-fx'
+        ? 'currency_and_units'
+        : pluginId === 'time-world'
+        ? 'world_time_and_date'
+        : pluginId === 'github-explorer'
+        ? 'github_lookup'
+        : pluginId === 'hacker-news'
+        ? 'hacker_news_search'
+        : pluginId === 'dictionary-ref'
+        ? 'dictionary_lookup'
+        : pluginId === 'json-inspector'
+        ? 'json_data_inspector'
+        : pluginId === 'url-reader'
+        ? 'fetch_web_page'
+        : '');
+
+    if (!resolvedTool) {
+      res.status(400).json({ ok: false, error: 'Unsupported plugin test target.' });
+      return;
+    }
+
+    const resolvedArgs =
+      args && typeof args === 'object'
+        ? args
+        : DEFAULT_PLUGIN_TEST_ARGS[pluginId] || {};
+    const result = await executePluginTool(resolvedTool, resolvedArgs);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      ok: false,
+      error: err?.message || 'Plugin test failed.',
+    });
   }
 });
 

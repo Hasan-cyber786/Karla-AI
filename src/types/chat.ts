@@ -1,3 +1,5 @@
+import type { PluginToolCallTrace } from './plugins';
+
 export interface Attachment {
   id: string;
   name: string;
@@ -31,6 +33,8 @@ export interface Message {
   timestamp: number;
   attachments?: Attachment[];
   groundingMetadata?: GroundingMetadata;
+  pluginCalls?: PluginToolCallTrace[];
+  mentionedPlugins?: string[];
   isStreaming?: boolean;
   thinkingContent?: string;
   isThinking?: boolean;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   getStoredConversations,
   saveConversations,
@@ -8,19 +8,36 @@ import {
   saveSettings,
   createStarterConversation,
 } from './lib/storage';
+import {
+  BUILTIN_PLUGINS,
+  getStoredPluginState,
+  savePluginState,
+  getStoredCustomPlugins,
+  saveCustomPlugins,
+  getStoredPluginActivity,
+  savePluginActivity,
+} from './lib/plugins';
 import { getModelById } from './lib/models';
 import { Conversation, Message, Attachment, AppSettings, PromptTemplate, BlackboxDevMode } from './types/chat';
+import type {
+  PluginActivityEntry,
+  PluginDefinition,
+  PluginPermissionMode,
+  PluginStateMap,
+  PluginToolCallTrace,
+} from './types/plugins';
 import { Sidebar } from './components/Sidebar';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
 import { MarkdownRenderer } from './components/MarkdownRenderer';
-import { CodeArtifactViewer } from './components/CodeArtifactViewer';
 import { GroundingSources } from './components/GroundingSources';
 import { AudioVoicePlayer } from './components/AudioVoicePlayer';
 import { EmptyChatHero } from './components/EmptyChatHero';
 import { PromptTemplatesModal } from './components/PromptTemplatesModal';
 import { SettingsModal } from './components/SettingsModal';
 import { BlackboxStudioModal } from './components/BlackboxStudioModal';
+import { PluginsModal } from './components/PluginsModal';
+import { PluginCallTrace } from './components/PluginCallTrace';
 import { AuthGateModal } from './components/AuthGateModal';
 import { UpgradePlanModal } from './components/UpgradePlanModal';
 import { useAuthPlan } from './contexts/AuthPlanContext';
@@ -38,7 +55,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Code2,
 } from 'lucide-react';
 
 export default function App() {
@@ -52,21 +68,19 @@ export default function App() {
 
   const [settings, setSettings] = useState<AppSettings>(() => getStoredSettings());
   const [selectedModel, setSelectedModel] = useState<string>(settings.defaultModel);
-  const [webSearch, setWebSearch] = useState<boolean>(settings.enableWebSearch);
+  const [pluginState, setPluginState] = useState<PluginStateMap>(() => getStoredPluginState());
+  const [customPlugins, setCustomPlugins] = useState<PluginDefinition[]>(() => getStoredCustomPlugins());
+  const [pluginActivity, setPluginActivity] = useState<PluginActivityEntry[]>(() => getStoredPluginActivity());
+  const [webSearch, setWebSearch] = useState<boolean>(
+    () => getStoredPluginState()['web-search']?.enabled ?? settings.enableWebSearch
+  );
   const [thinking, setThinking] = useState<boolean>(settings.enableThinking);
 
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState<boolean>(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
-
-  // Side-by-side Artifact / Canvas state
-  const [activeArtifact, setActiveArtifact] = useState<{
-    title: string;
-    code: string;
-    language: string;
-  } | null>(null);
-  const [isCanvasOpen, setIsCanvasOpen] = useState<boolean>(false);
+  const [isPluginsModalOpen, setIsPluginsModalOpen] = useState<boolean>(false);
 
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
@@ -76,6 +90,16 @@ export default function App() {
   const [blackboxMode, setBlackboxMode] = useState<BlackboxDevMode>('general');
   const [targetLanguage, setTargetLanguage] = useState<string>('Auto');
   const [isStudioModalOpen, setIsStudioModalOpen] = useState<boolean>(false);
+
+  const allPlugins = useMemo(
+    () => [...BUILTIN_PLUGINS, ...customPlugins],
+    [customPlugins]
+  );
+
+  const enabledPluginCount = useMemo(
+    () => allPlugins.filter((p) => pluginState[p.id]?.enabled).length,
+    [allPlugins, pluginState]
+  );
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -106,6 +130,113 @@ export default function App() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  // Persist plugin state, custom plugins, and activity log
+  useEffect(() => {
+    savePluginState(pluginState);
+  }, [pluginState]);
+
+  useEffect(() => {
+    saveCustomPlugins(customPlugins);
+  }, [customPlugins]);
+
+  useEffect(() => {
+    savePluginActivity(pluginActivity);
+  }, [pluginActivity]);
+
+  const appendPluginActivity = (trace: PluginToolCallTrace) => {
+    if (
+      trace.status !== 'completed' &&
+      trace.status !== 'error' &&
+      trace.status !== 'denied'
+    ) {
+      return;
+    }
+    const entry: PluginActivityEntry = {
+      id: trace.id,
+      pluginId: trace.pluginId,
+      pluginName: trace.pluginName,
+      toolName: trace.toolName,
+      argsPreview: JSON.stringify(trace.args || {}).slice(0, 120),
+      status: trace.status,
+      resultSummary: trace.resultSummary || trace.error || trace.toolName,
+      durationMs: trace.durationMs,
+      sourceUrl: trace.sourceUrl,
+      timestamp: trace.timestamp || Date.now(),
+    };
+    setPluginActivity((prev) => {
+      const filtered = prev.filter((item) => item.id !== entry.id);
+      return [entry, ...filtered].slice(0, 60);
+    });
+  };
+
+  const handleTogglePlugin = (pluginId: string, enabled: boolean) => {
+    setPluginState((prev) => ({
+      ...prev,
+      [pluginId]: {
+        enabled,
+        permissionMode: prev[pluginId]?.permissionMode || 'auto',
+      },
+    }));
+    if (pluginId === 'web-search') {
+      setWebSearch(enabled);
+    }
+  };
+
+  const handleToggleWebSearch = () => {
+    const next = !webSearch;
+    setWebSearch(next);
+    setPluginState((prev) => ({
+      ...prev,
+      'web-search': {
+        enabled: next,
+        permissionMode: prev['web-search']?.permissionMode || 'auto',
+      },
+    }));
+  };
+
+  const handleChangePluginPermission = (pluginId: string, mode: PluginPermissionMode) => {
+    setPluginState((prev) => ({
+      ...prev,
+      [pluginId]: {
+        enabled: prev[pluginId]?.enabled ?? true,
+        permissionMode: mode,
+      },
+    }));
+  };
+
+  const handleSaveCustomPlugin = (plugin: PluginDefinition) => {
+    setCustomPlugins((prev) => {
+      const exists = prev.some((p) => p.id === plugin.id);
+      return exists ? prev.map((p) => (p.id === plugin.id ? plugin : p)) : [plugin, ...prev];
+    });
+    setPluginState((prev) => ({
+      ...prev,
+      [plugin.id]: {
+        enabled: prev[plugin.id]?.enabled ?? true,
+        permissionMode: prev[plugin.id]?.permissionMode || 'auto',
+      },
+    }));
+  };
+
+  const handleDeleteCustomPlugin = (pluginId: string) => {
+    setCustomPlugins((prev) => prev.filter((p) => p.id !== pluginId));
+    setPluginState((prev) => {
+      const next = { ...prev };
+      delete next[pluginId];
+      return next;
+    });
+  };
+
+  const handleClearPluginActivity = () => {
+    setPluginActivity([]);
+  };
+
+  const handleTryPluginPrompt = (pluginId: string, prompt: string) => {
+    handleTogglePlugin(pluginId, true);
+    setIsPluginsModalOpen(false);
+    handleSendMessage(prompt, undefined, undefined, undefined, [pluginId]);
+  };
 
   // Fall back to default free model if user signs out or downgrades from Pro
   useEffect(() => {
@@ -254,8 +385,6 @@ export default function App() {
     setConversations((prev) =>
       prev.map((c) => (c.id === activeId ? { ...c, messages: [], updatedAt: Date.now() } : c))
     );
-    setActiveArtifact(null);
-    setIsCanvasOpen(false);
   };
 
   // Stop streaming
@@ -272,7 +401,8 @@ export default function App() {
     text: string,
     attachments?: Attachment[],
     overrideMode?: BlackboxDevMode,
-    overrideLang?: string
+    overrideLang?: string,
+    mentionedPluginIds?: string[]
   ) => {
     const gate = canSendMessage();
     if (!gate.allowed) {
@@ -311,6 +441,7 @@ export default function App() {
       content: text,
       timestamp: Date.now(),
       attachments,
+      mentionedPlugins: mentionedPluginIds && mentionedPluginIds.length > 0 ? mentionedPluginIds : undefined,
     };
 
     const assistantMessageId = 'msg-asst-' + (Date.now() + 1);
@@ -375,7 +506,8 @@ export default function App() {
       assistantMessageId,
       [...(targetConv?.messages || []), userMessage],
       effectiveMode,
-      effectiveLang
+      effectiveLang,
+      mentionedPluginIds
     );
   };
 
@@ -491,7 +623,11 @@ export default function App() {
     messageId: string,
     messageHistory: Message[],
     mode?: BlackboxDevMode,
-    lang?: string
+    lang?: string,
+    mentionedPluginIds?: string[],
+    approvedTools?: string[],
+    deniedTools?: string[],
+    permissionOverride?: PluginStateMap
   ) => {
     setIsStreaming(true);
     const abortController = new AbortController();
@@ -499,9 +635,38 @@ export default function App() {
 
     const effectiveMode = mode || blackboxMode;
     const effectiveLang = lang || targetLanguage;
+    const effectivePluginState = permissionOverride || pluginState;
+
+    const lastUserMessage = [...messageHistory].reverse().find((m) => m.role === 'user');
+    const forcedPlugins = Array.from(
+      new Set([
+        ...(mentionedPluginIds || []),
+        ...(lastUserMessage?.mentionedPlugins || []),
+      ])
+    );
+
+    const enabledPluginIds = Array.from(
+      new Set([
+        ...allPlugins
+          .filter((p) => effectivePluginState[p.id]?.enabled)
+          .map((p) => p.id),
+        ...forcedPlugins,
+      ])
+    );
+
+    const pluginPermissions: Record<string, PluginPermissionMode> = {};
+    for (const plugin of allPlugins) {
+      pluginPermissions[plugin.id] = effectivePluginState[plugin.id]?.permissionMode || 'auto';
+    }
+
+    const activeCustomPlugins = customPlugins.filter(
+      (p) => effectivePluginState[p.id]?.enabled || forcedPlugins.includes(p.id)
+    );
 
     let accumulatedContent = '';
     let accumulatedGrounding: any = null;
+    let accumulatedPluginCalls: PluginToolCallTrace[] = [];
+    let awaitingApproval = false;
 
     try {
       // Map history for backend Gemini API
@@ -522,11 +687,17 @@ export default function App() {
           messages: formattedMessages,
           systemInstruction: settings.systemInstruction,
           model: selectedModel,
-          webSearch: webSearch,
+          webSearch: webSearch || forcedPlugins.includes('web-search'),
           thinking: thinking,
           temperature: settings.temperature,
           blackboxMode: effectiveMode,
           targetLanguage: effectiveLang,
+          enabledPlugins: enabledPluginIds,
+          customPlugins: activeCustomPlugins,
+          forcedPlugins,
+          pluginPermissions,
+          approvedTools,
+          deniedTools,
         }),
         signal: abortController.signal,
       });
@@ -560,6 +731,30 @@ export default function App() {
               if (data.groundingMetadata) {
                 accumulatedGrounding = data.groundingMetadata;
               }
+              if (data.pluginCall) {
+                const trace: PluginToolCallTrace = data.pluginCall;
+                const existingIdx = accumulatedPluginCalls.findIndex((t) => t.id === trace.id);
+                if (existingIdx >= 0) {
+                  accumulatedPluginCalls = accumulatedPluginCalls.map((t, i) =>
+                    i === existingIdx ? trace : t
+                  );
+                } else {
+                  accumulatedPluginCalls = [...accumulatedPluginCalls, trace];
+                }
+                if (trace.status === 'awaiting_approval') {
+                  awaitingApproval = true;
+                }
+                if (
+                  trace.status === 'completed' ||
+                  trace.status === 'error' ||
+                  trace.status === 'denied'
+                ) {
+                  appendPluginActivity(trace);
+                }
+              }
+              if (data.approvalRequest) {
+                awaitingApproval = true;
+              }
             }
 
             // Update UI message in state
@@ -574,6 +769,7 @@ export default function App() {
                           ...m,
                           content: accumulatedContent,
                           groundingMetadata: accumulatedGrounding || m.groundingMetadata,
+                          pluginCalls: accumulatedPluginCalls.length > 0 ? [...accumulatedPluginCalls] : m.pluginCalls,
                         };
                       }
                       return m;
@@ -606,25 +802,12 @@ export default function App() {
         processSseEvent(buffer);
       }
 
-      if (!accumulatedContent.trim()) {
+      if (!accumulatedContent.trim() && !awaitingApproval) {
         accumulatedContent = '*No response was returned. Please try sending your message again.*';
-      }
-
-      // Check if code block in response can automatically be suggested in Canvas
-      const codeMatch = accumulatedContent.match(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/);
-      if (codeMatch && codeMatch[2]) {
-        const lang = codeMatch[1]?.toLowerCase() || 'code';
-        if (['html', 'svg', 'javascript', 'tsx', 'jsx', 'typescript', 'python', 'go', 'rust', 'java', 'sql', 'cpp'].includes(lang)) {
-          setActiveArtifact({
-            title: `${lang.toUpperCase()} Code`,
-            code: codeMatch[2].trim(),
-            language: lang,
-          });
-        }
       }
     } catch (err: any) {
       if (err.name === 'AbortError') {
-        if (!accumulatedContent.trim()) {
+        if (!accumulatedContent.trim() && !awaitingApproval) {
           accumulatedContent = '*Response stopped.*';
         }
       } else {
@@ -648,6 +831,7 @@ export default function App() {
                     content: accumulatedContent,
                     isStreaming: false,
                     groundingMetadata: accumulatedGrounding || m.groundingMetadata,
+                    pluginCalls: accumulatedPluginCalls.length > 0 ? [...accumulatedPluginCalls] : m.pluginCalls,
                   };
                 }
                 return m;
@@ -677,15 +861,6 @@ export default function App() {
     setTimeout(() => setCopiedMessageId(null), 2000);
   };
 
-  const handleOpenArtifact = (code: string, language: string, title?: string) => {
-    setActiveArtifact({
-      title: title || `${language.toUpperCase()} Artifact`,
-      code,
-      language,
-    });
-    setIsCanvasOpen(true);
-  };
-
   const handleRunStudioAction = (codeOrPrompt: string, mode: BlackboxDevMode, lang: string) => {
     setBlackboxMode(mode);
     setTargetLanguage(lang);
@@ -694,6 +869,56 @@ export default function App() {
 
   const handleSelectTemplate = (template: PromptTemplate) => {
     handleSendMessage(template.prompt);
+  };
+
+  const handleResolvePluginApproval = async (
+    messageIndex: number,
+    messageId: string,
+    pluginId: string,
+    toolName: string,
+    decision: 'allow_once' | 'always_allow' | 'deny'
+  ) => {
+    if (!currentConversation || !activeId || isStreaming) return;
+    const historyBeforeAssistant = currentConversation.messages.slice(0, messageIndex);
+
+    let nextPluginState: PluginStateMap | undefined;
+    if (decision === 'always_allow') {
+      nextPluginState = {
+        ...pluginState,
+        [pluginId]: {
+          enabled: true,
+          permissionMode: 'auto',
+        },
+      };
+      setPluginState(nextPluginState);
+    }
+
+    setConversations((prev) =>
+      prev.map((c) => {
+        if (c.id !== activeId) return c;
+        return {
+          ...c,
+          messages: c.messages.map((m) =>
+            m.id === messageId
+              ? { ...m, content: '', isStreaming: true, pluginCalls: [] }
+              : m
+          ),
+        };
+      })
+    );
+
+    const lastUserMsg = [...historyBeforeAssistant].reverse().find((m) => m.role === 'user');
+    await streamResponse(
+      activeId,
+      messageId,
+      historyBeforeAssistant,
+      blackboxMode,
+      targetLanguage,
+      lastUserMsg?.mentionedPlugins,
+      decision === 'deny' ? undefined : [toolName],
+      decision === 'deny' ? [toolName] : undefined,
+      nextPluginState
+    );
   };
 
   return (
@@ -708,6 +933,8 @@ export default function App() {
         onRenameConversation={handleRenameConversation}
         onTogglePinConversation={handleTogglePin}
         onOpenTemplates={() => setIsTemplatesModalOpen(true)}
+        onOpenPlugins={() => setIsPluginsModalOpen(true)}
+        enabledPluginCount={enabledPluginCount}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
         onAutoSummarizeTitle={handleAutoSummarizeTitle}
         summarizingTitleId={summarizingTitleId}
@@ -715,18 +942,17 @@ export default function App() {
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
       />
 
-      {/* Main Workspace (Chat Column + Optional Canvas Workspace) */}
+      {/* Main Workspace */}
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top Header */}
         <ChatHeader
           isSidebarOpen={isSidebarOpen}
           selectedModel={selectedModel}
           onSelectModel={setSelectedModel}
-          isCanvasOpen={isCanvasOpen}
-          onToggleCanvas={() => setIsCanvasOpen(!isCanvasOpen)}
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-          hasActiveArtifact={!!activeArtifact}
           onOpenStudio={() => setIsStudioModalOpen(true)}
+          onOpenPlugins={() => setIsPluginsModalOpen(true)}
+          enabledPluginCount={enabledPluginCount}
         />
 
         {/* Content Body */}
@@ -761,7 +987,7 @@ export default function App() {
                           className={`max-w-[88%] sm:max-w-[80%] rounded-2xl ${
                             isUser
                               ? 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 dark:from-zinc-100 dark:via-white dark:to-zinc-200 text-white dark:text-zinc-950 px-4 py-3 border border-zinc-800 dark:border-zinc-200 shadow-md shadow-zinc-900/10 dark:shadow-black/30'
-                              : `${!message.content && message.isStreaming ? 'w-fit px-4 py-2.5' : 'w-full px-4 sm:px-6 py-4'} bg-white/85 dark:bg-zinc-900/75 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800/90 text-zinc-900 dark:text-zinc-100 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.28)]`
+                              : `${!message.content && message.isStreaming && (!message.pluginCalls || message.pluginCalls.length === 0) ? 'w-fit px-4 py-2.5' : 'w-full px-4 sm:px-6 py-4'} bg-white/85 dark:bg-zinc-900/75 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800/90 text-zinc-900 dark:text-zinc-100 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.28)]`
                           }`}
                         >
                           {/* Attachments if user message */}
@@ -795,6 +1021,22 @@ export default function App() {
                             </div>
                           ) : (
                             <div>
+                              {/* Plugin Tool Call Traces & Approval Cards */}
+                              {message.pluginCalls && message.pluginCalls.length > 0 && (
+                                <PluginCallTrace
+                                  calls={message.pluginCalls}
+                                  onApproveOnce={(pluginId, toolName) =>
+                                    handleResolvePluginApproval(idx, message.id, pluginId, toolName, 'allow_once')
+                                  }
+                                  onAlwaysAllow={(pluginId, toolName) =>
+                                    handleResolvePluginApproval(idx, message.id, pluginId, toolName, 'always_allow')
+                                  }
+                                  onDeny={(pluginId, toolName) =>
+                                    handleResolvePluginApproval(idx, message.id, pluginId, toolName, 'deny')
+                                  }
+                                />
+                              )}
+
                               {/* Thinking dots indicator while waiting for first token */}
                               {message.isStreaming && !message.content ? (
                                 <div
@@ -806,7 +1048,7 @@ export default function App() {
                                   <span className="thinking-dot" />
                                   <span className="thinking-dot" />
                                 </div>
-                              ) : (
+                              ) : message.content ? (
                                 <>
                                   {/* Web Grounding Sources (if search was enabled) */}
                                   {message.groundingMetadata && (
@@ -817,10 +1059,9 @@ export default function App() {
                                   <MarkdownRenderer
                                     content={message.content}
                                     isStreaming={message.isStreaming}
-                                    onOpenArtifact={handleOpenArtifact}
                                   />
                                 </>
-                              )}
+                              ) : null}
 
                               {/* Assistant Action Toolbar */}
                               {!message.isStreaming && message.content && (
@@ -883,7 +1124,7 @@ export default function App() {
               isStreaming={isStreaming}
               onStopStreaming={handleStopStreaming}
               webSearch={webSearch}
-              onToggleWebSearch={() => setWebSearch(!webSearch)}
+              onToggleWebSearch={handleToggleWebSearch}
               thinking={thinking}
               onToggleThinking={() => setThinking(!thinking)}
               blackboxMode={blackboxMode}
@@ -891,18 +1132,12 @@ export default function App() {
               targetLanguage={targetLanguage}
               onSelectLanguage={setTargetLanguage}
               onOpenStudio={() => setIsStudioModalOpen(true)}
+              plugins={allPlugins}
+              pluginState={pluginState}
+              onTogglePlugin={handleTogglePlugin}
+              onOpenPlugins={() => setIsPluginsModalOpen(true)}
             />
           </div>
-
-          {/* Interactive Side-by-Side Artifacts / Canvas Workspace */}
-          {isCanvasOpen && (
-            <div className="w-full md:w-[48%] h-full shrink-0 border-l border-zinc-200 dark:border-zinc-800">
-              <CodeArtifactViewer
-                artifact={activeArtifact}
-                onClose={() => setIsCanvasOpen(false)}
-              />
-            </div>
-          )}
         </div>
       </div>
 
@@ -911,6 +1146,21 @@ export default function App() {
         isOpen={isStudioModalOpen}
         onClose={() => setIsStudioModalOpen(false)}
         onRunAction={handleRunStudioAction}
+      />
+
+      {/* Plugins & Connectors Modal */}
+      <PluginsModal
+        isOpen={isPluginsModalOpen}
+        onClose={() => setIsPluginsModalOpen(false)}
+        pluginState={pluginState}
+        customPlugins={customPlugins}
+        activityLog={pluginActivity}
+        onTogglePlugin={handleTogglePlugin}
+        onChangePermission={handleChangePluginPermission}
+        onTryPrompt={handleTryPluginPrompt}
+        onSaveCustomPlugin={handleSaveCustomPlugin}
+        onDeleteCustomPlugin={handleDeleteCustomPlugin}
+        onClearActivity={handleClearPluginActivity}
       />
 
       {/* Prompt Templates Modal */}
