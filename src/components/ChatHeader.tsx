@@ -34,10 +34,13 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   enabledPluginCount = 0,
 }) => {
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
+  const [modelTierFilter, setModelTierFilter] = useState<'all' | 'free' | 'pro'>('all');
   const { user, activePlan, canUseModel, openAuthModal, openUpgradeModal } = useAuthPlan();
   const { resolvedTheme, toggleTheme } = useTheme();
 
   const models = MODEL_INTELLIGENCE_OPTIONS;
+  const freeModels = models.filter((m) => !m.requiresPro);
+  const proModels = models.filter((m) => m.requiresPro);
   const currentModelInfo = getModelById(selectedModel);
 
   return (
@@ -62,57 +65,134 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           </button>
 
           {isModelDropdownOpen && (
-            <div
-              className="absolute left-0 top-full mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-2xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 space-y-0.5"
-              onClick={() => setIsModelDropdownOpen(false)}
-            >
-              <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider flex items-center justify-between">
-                <span>Model Intelligence</span>
-                {activePlan !== 'pro' && activePlan !== 'max' && (
-                  <span className="text-[10px] text-amber-600 dark:text-amber-400 font-normal normal-case">
-                    PRO unlocks all models
-                  </span>
+            <div className="absolute left-0 top-full mt-2 w-80 sm:w-[22rem] max-h-[72vh] flex flex-col rounded-2xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+              <div className="px-2.5 pt-1.5 pb-2 border-b border-zinc-200/80 dark:border-zinc-800 space-y-2 shrink-0">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                  <span>Model Intelligence</span>
+                  {activePlan !== 'pro' && activePlan !== 'max' ? (
+                    <span className="text-[10px] text-amber-600 dark:text-amber-400 font-normal normal-case">
+                      PRO unlocks all
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal normal-case">
+                      All unlocked
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-0.5 rounded-lg text-[11px] font-medium">
+                  {(
+                    [
+                      { id: 'all', label: `All (${models.length})` },
+                      { id: 'free', label: `Free (${freeModels.length})` },
+                      { id: 'pro', label: `Pro (${proModels.length})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setModelTierFilter(tab.id);
+                      }}
+                      className={`py-1 px-2 rounded-md transition-all cursor-pointer tabular-nums ${
+                        modelTierFilter === tab.id
+                          ? 'bg-white dark:bg-zinc-950 text-zinc-950 dark:text-white shadow-2xs'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className="overflow-y-auto pt-1.5 space-y-2 pr-0.5"
+                onClick={() => setIsModelDropdownOpen(false)}
+              >
+                {(modelTierFilter === 'all' || modelTierFilter === 'free') && (
+                  <div className="space-y-0.5">
+                    {modelTierFilter === 'all' && (
+                      <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                        Free Intelligence
+                      </div>
+                    )}
+                    {freeModels.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onSelectModel(m.id)}
+                        className={`w-full flex flex-col text-left p-2.5 rounded-xl transition-all cursor-pointer ${
+                          selectedModel === m.id
+                            ? 'bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-950 dark:text-white'
+                            : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60 border border-transparent text-zinc-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-semibold text-xs truncate">{m.name}</span>
+                            <span className="text-[10px] text-zinc-400 dark:text-zinc-500 shrink-0">{m.provider}</span>
+                          </div>
+                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${m.badgeClass}`}>
+                            {m.tag}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-tight">{m.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(modelTierFilter === 'all' || modelTierFilter === 'pro') && (
+                  <div className="space-y-0.5">
+                    {modelTierFilter === 'all' && (
+                      <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-600/90 dark:text-amber-400/90 border-t border-zinc-200/70 dark:border-zinc-800/80">
+                        Pro Intelligence
+                      </div>
+                    )}
+                    {proModels.map((m) => {
+                      const isLocked = !canUseModel(m.requiresPro);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (isLocked) {
+                              openUpgradeModal('pro_model');
+                            } else {
+                              onSelectModel(m.id);
+                            }
+                          }}
+                          className={`w-full flex flex-col text-left p-2.5 rounded-xl transition-all cursor-pointer ${
+                            selectedModel === m.id
+                              ? 'bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-950 dark:text-white'
+                              : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60 border border-transparent text-zinc-700 dark:text-zinc-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-semibold text-xs truncate">{m.name}</span>
+                              <span className="text-[10px] text-zinc-400 dark:text-zinc-500 shrink-0">{m.provider}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isLocked && (
+                                <span className="inline-flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                                  <Lock className="w-2.5 h-2.5" />
+                                  PRO
+                                </span>
+                              )}
+                              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${m.badgeClass}`}>
+                                {m.tag}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-tight">{m.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
-              {models.map((m) => {
-                const isLocked = !canUseModel(m.requiresPro);
-                return (
-                  <button
-                    key={m.id}
-                    onClick={() => {
-                      if (isLocked) {
-                        openUpgradeModal('pro_model');
-                      } else {
-                        onSelectModel(m.id);
-                      }
-                    }}
-                    className={`w-full flex flex-col text-left p-2.5 rounded-xl transition-all cursor-pointer ${
-                      selectedModel === m.id
-                        ? 'bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-950 dark:text-white'
-                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60 border border-transparent text-zinc-700 dark:text-zinc-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-semibold text-xs truncate">{m.name}</span>
-                        <span className="text-[10px] text-zinc-400 dark:text-zinc-500">{m.provider}</span>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {isLocked && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
-                            <Lock className="w-2.5 h-2.5" />
-                            PRO
-                          </span>
-                        )}
-                        <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${m.badgeClass}`}>
-                          {m.tag}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-tight">{m.desc}</span>
-                  </button>
-                );
-              })}
             </div>
           )}
         </div>

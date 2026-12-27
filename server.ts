@@ -78,13 +78,19 @@ function buildFallbackTitle(rawPrompt: string): string {
 
 // Helper to sanitize model name to allowed backend Gemini API models
 function getValidModel(requestedModel?: string): string {
-  if (requestedModel === 'gemini-3.1-flash-lite') {
+  if (
+    requestedModel === 'gemini-3.1-flash-lite' ||
+    requestedModel === 'gpt-5.4-mini' ||
+    requestedModel === 'deepseek-v4-lite' ||
+    requestedModel === 'llama-4.5-scout' ||
+    requestedModel === 'qwen-3.5-turbo'
+  ) {
     return 'gemini-3.1-flash-lite';
   }
   if (requestedModel === 'gemini-flash-latest') {
     return 'gemini-flash-latest';
   }
-  // Route flagship intelligence profiles (gemini-4-hydrogen, gemini-4-carbon, claude-fable-5.2, claude-opus-5.5, gpt-6-astro)
+  // Route flagship Free & Pro intelligence profiles through Gemini 4 Hydrogen
   return 'gemini-4-hydrogen';
 }
 
@@ -93,12 +99,32 @@ function getModelIntelligenceStyle(requestedModel?: string): string {
   switch (requestedModel) {
     case 'gemini-4-carbon':
       return 'Intelligence Profile: Gemini 4 Carbon — Emphasize deep systems architecture, rigorous mathematical and algorithmic precision, formal edge-case checking, and enterprise-grade code structure.';
+    case 'gemini-4-helium-ultra':
+      return 'Intelligence Profile: Gemini 4 Helium Ultra — Emphasize maximum reasoning depth, multi-step scientific derivations, thorough evidence synthesis, and comprehensive coverage of edge cases.';
     case 'claude-fable-5.2':
       return 'Intelligence Profile: Claude Fable 5.2 — Emphasize eloquent, deeply thoughtful, and human-centric prose, clear narrative flow, rich nuance, and refined editorial craft.';
     case 'claude-opus-5.5':
       return 'Intelligence Profile: Claude Opus 5.5 — Emphasize exhaustive, methodical first-principles analysis, balanced multi-perspective synthesis, and meticulous verification of complex details.';
+    case 'claude-sonnet-5.3':
+      return 'Intelligence Profile: Claude Sonnet 5.3 — Emphasize pragmatic software engineering, clean UI/product architecture, crisp technical specs, and direct, balanced explanations.';
     case 'gpt-6-astro':
       return 'Intelligence Profile: GPT 6 Astro — Emphasize sharp, high-velocity scientific and multidisciplinary problem solving, crisp structural clarity, and bold, actionable technical insights.';
+    case 'gpt-6-nova-pro':
+      return 'Intelligence Profile: GPT 6 Nova Pro — Emphasize executive-level strategic framing, quantitative modeling, formal logical rigor, and constructive stress-testing of assumptions.';
+    case 'gpt-5.4-mini':
+      return 'Intelligence Profile: GPT 5.4 Mini — Emphasize crisp, ultra-concise drafting, snappy direct answers, scannable bullet summaries, and immediate practical utility.';
+    case 'deepseek-v4-lite':
+      return 'Intelligence Profile: DeepSeek V4 Lite — Emphasize fast, accurate debugging, clean idiomatic code blocks, SQL optimization, and succinct algorithmic explanations.';
+    case 'deepseek-r2-pro':
+      return 'Intelligence Profile: DeepSeek R2 Pro — Emphasize formal step-by-step symbolic reasoning, quantitative verification, Big-O rigor, and competitive-programming-grade precision.';
+    case 'llama-4.5-scout':
+      return 'Intelligence Profile: Llama 4.5 Scout — Emphasize approachable, well-structured explanations, clear learning guides, creative brainstorming, and practical everyday helpfulness.';
+    case 'qwen-3.5-turbo':
+      return 'Intelligence Profile: Qwen 3.5 Turbo — Emphasize high-accuracy multilingual translation, culturally natural phrasing, clean tabular/JSON formatting, and crisp numerical accuracy.';
+    case 'grok-4.5-max':
+      return 'Intelligence Profile: Grok 4.5 Max — Emphasize candid, unvarnished analytical sharpness, incisive trend breakdowns, and direct devil’s-advocate stress-testing without filler.';
+    case 'mistral-large-4':
+      return 'Intelligence Profile: Mistral Large 4 — Emphasize precise policy, legal, and compliance clarity, formal executive structure, and strong European multilingual fluency.';
     default:
       return '';
   }
@@ -236,7 +262,13 @@ app.post('/api/chat/stream', async (req, res) => {
     const isStandardFastEligible =
       !thinking &&
       !hasUrl &&
-      (model === 'gemini-4-hydrogen' || model === 'gemini-3.1-flash-lite' || !model);
+      (model === 'gemini-4-hydrogen' ||
+        model === 'gemini-3.1-flash-lite' ||
+        model === 'gpt-5.4-mini' ||
+        model === 'deepseek-v4-lite' ||
+        model === 'llama-4.5-scout' ||
+        model === 'qwen-3.5-turbo' ||
+        !model);
     const activeModel = isStandardFastEligible ? 'gemini-3.1-flash-lite' : selectedModel;
 
     const config: any = {};

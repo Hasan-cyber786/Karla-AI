@@ -141,52 +141,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Model Selection */}
-          <div className="space-y-2">
+          <div className="space-y-4">
             <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
               <Cpu className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
               Default Intelligence Model
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {MODEL_INTELLIGENCE_OPTIONS.map((model) => {
-                const isLocked = !canUseModel(model.requiresPro);
-                const isSelected = formData.defaultModel === model.id;
-                return (
-                  <button
-                    key={model.id}
-                    type="button"
-                    onClick={() => {
-                      if (isLocked) {
-                        onClose();
-                        openUpgradeModal('pro_model');
-                      } else {
-                        setFormData({ ...formData, defaultModel: model.id });
-                      }
-                    }}
-                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-zinc-900 dark:border-zinc-200 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm ring-1 ring-zinc-900/10 dark:ring-white/15'
-                        : 'border-zinc-200 dark:border-zinc-800 bg-white/75 dark:bg-zinc-900/60 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-white dark:hover:bg-zinc-900'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate">{model.name}</div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {isLocked && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                            <Lock className="w-2.5 h-2.5" />
-                            PRO
-                          </span>
-                        )}
-                        <span className={`text-[10px] px-2 py-0.5 rounded font-mono ${model.badgeClass}`}>
-                          {model.tag}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{model.desc}</p>
-                  </button>
-                );
-              })}
-            </div>
+
+            {[
+              {
+                label: 'Free Intelligence',
+                items: MODEL_INTELLIGENCE_OPTIONS.filter((m) => !m.requiresPro),
+              },
+              {
+                label: 'Pro Intelligence',
+                items: MODEL_INTELLIGENCE_OPTIONS.filter((m) => m.requiresPro),
+              },
+            ].map((group) => (
+              <div key={group.label} className="space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                  {group.label} ({group.items.length})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {group.items.map((model) => {
+                    const isLocked = !canUseModel(model.requiresPro);
+                    const isSelected = formData.defaultModel === model.id;
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        onClick={() => {
+                          if (isLocked) {
+                            onClose();
+                            openUpgradeModal('pro_model');
+                          } else {
+                            setFormData({ ...formData, defaultModel: model.id });
+                          }
+                        }}
+                        className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'border-zinc-900 dark:border-zinc-200 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm ring-1 ring-zinc-900/10 dark:ring-white/15'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-white/75 dark:bg-zinc-900/60 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-white dark:hover:bg-zinc-900'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate">{model.name}</div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {isLocked && (
+                              <span className="inline-flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                <Lock className="w-2.5 h-2.5" />
+                                PRO
+                              </span>
+                            )}
+                            <span className={`text-[10px] px-2 py-0.5 rounded font-mono ${model.badgeClass}`}>
+                              {model.tag}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{model.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Voice Output Selection */}
