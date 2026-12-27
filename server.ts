@@ -31,7 +31,7 @@ const ai = new GoogleGenAI({
     retryOptions: {
       attempts: 1,
     },
-    timeout: 60000,
+    timeout: 30000,
   },
 });
 
@@ -321,6 +321,44 @@ app.post('/api/chat/stream', async (req, res) => {
     const shouldUseFunctionCalling =
       declarations.length > 0 && (!webSearch || safeForcedPlugins.length > 0);
 
+    const createAttemptAbort = (timeoutMs: number) => {
+      const controller = new AbortController();
+      let timedOutAttempt = false;
+      const onClientAbort = () => controller.abort();
+      if (clientAbortController.signal.aborted) {
+        controller.abort();
+      } else {
+        clientAbortController.signal.addEventListener('abort', onClientAbort, { once: true });
+      }
+      const timer = setTimeout(() => {
+        timedOutAttempt = true;
+        controller.abort();
+      }, timeoutMs);
+      return {
+        signal: controller.signal,
+        didTimeout: () => timedOutAttempt,
+        cleanup: () => {
+          clearTimeout(timer);
+          clientAbortController.signal.removeEventListener('abort', onClientAbort);
+        },
+      };
+    };
+
+    const isTransientDeadlineError = (err: any): boolean => {
+      if (clientDisconnected) return false;
+      const status = err?.status || err?.code;
+      const msg = String(err?.message || '');
+      return (
+        status === 429 ||
+        status === 503 ||
+        status === 504 ||
+        err?.name === 'AbortError' ||
+        /RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|429|503|504|overloaded|unavailable|aborted|timeout|deadline/i.test(msg)
+      );
+    };
+
+    let fellBackFromToolCalling = false;
+
     if (shouldUseFunctionCalling) {
       const approvedSet = new Set<string>(
         Array.isArray(approvedTools) ? approvedTools.map(String) : []
@@ -334,48 +372,72 @@ app.post('/api/chat/stream', async (req, res) => {
       const workingContents: any[] = [...contents];
       const maxRounds = 3;
       let finalAnswerStreamed = false;
-      const toolConfig: any = {
-        systemInstruction: config.systemInstruction,
-        tools: [{ functionDeclarations: declarations }],
-        abortSignal: clientAbortController.signal,
-      };
-      if (activeModel !== 'gemini-4-hydrogen') {
-        toolConfig.temperature = typeof temperature === 'number' ? temperature : 0.7;
-      } else {
-        toolConfig.thinkingConfig = {
-          thinkingLevel: thinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
+      const buildToolConfig = (targetModel: string, signal: AbortSignal) => {
+        const cfg: any = {
+          systemInstruction: config.systemInstruction,
+          tools: [{ functionDeclarations: declarations }],
+          abortSignal: signal,
         };
-      }
+        if (targetModel !== 'gemini-4-hydrogen') {
+          cfg.temperature = typeof temperature === 'number' ? temperature : 0.7;
+        } else {
+          // Always use LOW thinking during tool routing for low latency and fewer 504s
+          cfg.thinkingConfig = {
+            thinkingLevel: ThinkingLevel.LOW,
+          };
+        }
+        return cfg;
+      };
+
+      const callToolStep = async (targetModel: string, timeoutMs: number) => {
+        const attempt = createAttemptAbort(timeoutMs);
+        try {
+          return await ai.models.generateContent({
+            model: targetModel,
+            contents: workingContents,
+            config: buildToolConfig(targetModel, attempt.signal),
+          });
+        } finally {
+          attempt.cleanup();
+        }
+      };
+
+      // Use fast flash-lite for tool selection when available to minimize latency
+      const toolRouterModel =
+        activeModel === 'gemini-4-hydrogen' && !thinking ? 'gemini-3.1-flash-lite' : activeModel;
+      const toolFallbackModel =
+        toolRouterModel === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
 
       for (let round = 0; round < maxRounds; round++) {
         if (clientDisconnected || res.writableEnded) break;
 
         let stepResponse: any;
         try {
-          stepResponse = await ai.models.generateContent({
-            model: activeModel,
-            contents: workingContents,
-            config: toolConfig,
-          });
+          stepResponse = await callToolStep(
+            toolRouterModel,
+            toolRouterModel === 'gemini-4-hydrogen' ? 8000 : 9000
+          );
         } catch (toolModelErr: any) {
           if (clientDisconnected) break;
-          const fbModel = activeModel === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
-          const fbConfig: any = {
-            systemInstruction: config.systemInstruction,
-            tools: [{ functionDeclarations: declarations }],
-            abortSignal: clientAbortController.signal,
-          };
-          if (fbModel === 'gemini-4-hydrogen') {
-            fbConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-          } else {
-            fbConfig.temperature = typeof temperature === 'number' ? temperature : 0.7;
+          console.warn(
+            `Tool routing (${toolRouterModel}) failed/timed out (${toolModelErr?.status || toolModelErr?.name || 'error'}), falling back to ${toolFallbackModel}`
+          );
+          try {
+            stepResponse = await callToolStep(toolFallbackModel, 9000);
+          } catch (fbErr: any) {
+            if (clientDisconnected) break;
+            if (round === 0 && isTransientDeadlineError(fbErr)) {
+              console.warn(
+                'Both plugin tool-routing attempts hit deadline/error on round 0; falling back to direct streaming without tools.'
+              );
+              fellBackFromToolCalling = true;
+              break;
+            }
+            throw fbErr;
           }
-          stepResponse = await ai.models.generateContent({
-            model: fbModel,
-            contents: workingContents,
-            config: fbConfig,
-          });
         }
+
+        if (fellBackFromToolCalling) break;
 
         const pendingCalls: any[] =
           stepResponse?.functionCalls ||
@@ -528,47 +590,79 @@ app.post('/api/chat/stream', async (req, res) => {
         });
       }
 
-      if (!finalAnswerStreamed && !clientDisconnected && !res.writableEnded) {
-        const finalStream = await ai.models.generateContentStream({
-          model: activeModel,
-          contents: workingContents,
-          config: {
-            systemInstruction: config.systemInstruction,
-            ...(activeModel !== 'gemini-4-hydrogen'
-              ? { temperature: typeof temperature === 'number' ? temperature : 0.7 }
-              : { thinkingConfig: { thinkingLevel: thinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW } }),
-            abortSignal: clientAbortController.signal,
-          },
-        });
-        for await (const chunk of finalStream) {
-          if (clientDisconnected || res.writableEnded) break;
-          const text = chunk.text || '';
-          if (text) {
-            res.write(
-              `data: ${JSON.stringify({
-                text,
-                groundingMetadata: chunk.candidates?.[0]?.groundingMetadata || null,
-                finishReason: chunk.candidates?.[0]?.finishReason || null,
-              })}\n\n`
+      if (!fellBackFromToolCalling && !finalAnswerStreamed && !clientDisconnected && !res.writableEnded) {
+        const streamFinalWithModel = async (targetModel: string, timeoutMs: number) => {
+          const attempt = createAttemptAbort(timeoutMs);
+          let gotText = false;
+          try {
+            const finalStream = await ai.models.generateContentStream({
+              model: targetModel,
+              contents: workingContents,
+              config: {
+                systemInstruction: config.systemInstruction,
+                ...(targetModel !== 'gemini-4-hydrogen'
+                  ? { temperature: typeof temperature === 'number' ? temperature : 0.7 }
+                  : { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
+                abortSignal: attempt.signal,
+              },
+            });
+            for await (const chunk of finalStream) {
+              if (clientDisconnected || res.writableEnded) break;
+              const text = chunk.text || '';
+              if (text) {
+                if (!gotText) {
+                  gotText = true;
+                  attempt.cleanup();
+                }
+                res.write(
+                  `data: ${JSON.stringify({
+                    text,
+                    groundingMetadata: chunk.candidates?.[0]?.groundingMetadata || null,
+                    finishReason: chunk.candidates?.[0]?.finishReason || null,
+                  })}\n\n`
+                );
+                finalAnswerStreamed = true;
+              }
+            }
+          } finally {
+            attempt.cleanup();
+          }
+        };
+
+        try {
+          await streamFinalWithModel(
+            activeModel,
+            activeModel === 'gemini-4-hydrogen' ? 8000 : 10000
+          );
+        } catch (finalErr: any) {
+          if (clientDisconnected || finalAnswerStreamed) {
+            if (!clientDisconnected && !finalAnswerStreamed) throw finalErr;
+          } else {
+            const fbFinalModel =
+              activeModel === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
+            console.warn(
+              `Final plugin synthesis (${activeModel}) failed/timed out, falling back to ${fbFinalModel}`
             );
-            finalAnswerStreamed = true;
+            await streamFinalWithModel(fbFinalModel, 10000);
           }
         }
       }
 
-      if (!finalAnswerStreamed && !clientDisconnected && !res.writableEnded) {
-        res.write(
-          `data: ${JSON.stringify({
-            error: 'No response text was generated after running plugins. Please try again.',
-          })}\n\n`
-        );
-      }
+      if (!fellBackFromToolCalling) {
+        if (!finalAnswerStreamed && !clientDisconnected && !res.writableEnded) {
+          res.write(
+            `data: ${JSON.stringify({
+              error: 'No response text was generated after running plugins. Please try again.',
+            })}\n\n`
+          );
+        }
 
-      if (!res.writableEnded) {
-        res.write('data: [DONE]\n\n');
-        res.end();
+        if (!res.writableEnded) {
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }
+        return;
       }
-      return;
     }
 
     // Google Search Grounding & URL Context
@@ -586,7 +680,11 @@ app.post('/api/chat/stream', async (req, res) => {
     // Deep Thinking / Reasoning Mode
     if (activeModel === 'gemini-4-hydrogen') {
       config.thinkingConfig = {
-        thinkingLevel: thinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
+        thinkingLevel: fellBackFromToolCalling
+          ? ThinkingLevel.LOW
+          : thinking
+          ? ThinkingLevel.HIGH
+          : ThinkingLevel.LOW,
       };
     }
 
@@ -655,9 +753,18 @@ app.post('/api/chat/stream', async (req, res) => {
     };
 
     let responseStream: any;
-    const timeoutMs = thinking
+    const directModel = fellBackFromToolCalling ? 'gemini-3.1-flash-lite' : activeModel;
+    const directConfig = fellBackFromToolCalling
+      ? {
+          systemInstruction: config.systemInstruction,
+          temperature: typeof temperature === 'number' ? temperature : 0.7,
+        }
+      : config;
+    const timeoutMs = fellBackFromToolCalling
+      ? 10000
+      : thinking
       ? 15000
-      : activeModel === 'gemini-3.1-flash-lite'
+      : directModel === 'gemini-3.1-flash-lite'
       ? 9000
       : 4500;
     let primaryTimeoutHandle: ReturnType<typeof setTimeout> | null = setTimeout(() => {
@@ -667,9 +774,9 @@ app.post('/api/chat/stream', async (req, res) => {
 
     try {
       responseStream = await ai.models.generateContentStream({
-        model: activeModel,
+        model: directModel,
         contents,
-        config: { ...config, abortSignal: primaryTimeoutController.signal },
+        config: { ...directConfig, abortSignal: primaryTimeoutController.signal },
       });
     } catch (primaryError: any) {
       if (primaryTimeoutHandle) {
